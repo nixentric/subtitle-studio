@@ -61,8 +61,8 @@ local function message(text, title)
   local host = api()
   if host and type(host.dialog) == "table" and type(host.dialog.display) == "function" then
     pcall(host.dialog.display, {
-      { class = "label", label = tostring(title or "Subtitle Studio") },
-      { class = "label", label = tostring(text) },
+      { class = "label", label = tostring(title or "Subtitle Studio"), x = 0, y = 0, width = 1 },
+      { class = "label", label = tostring(text), x = 0, y = 1, width = 1 },
     }, { "OK" })
   else
     log.info("%s: %s", tostring(title or "Subtitle Studio"), tostring(text))
@@ -138,13 +138,15 @@ local function confirm_external_send(cfg, count)
     return true
   end
   local button = host.dialog.display({
-    { class = "label", label = "Send subtitle text to an external AI provider?" },
-    { class = "label", label = string.format("Provider: %s", tostring(provider)) },
+    { class = "label", label = "Send subtitle text to an external AI provider?", x = 0, y = 0 },
+    { class = "label", label = string.format("Provider: %s", tostring(provider)), x = 0, y = 1 },
     {
       class = "label",
       label = string.format("%d subtitle line(s) will be sent to the CLI you configured.", count),
+      x = 0,
+      y = 2,
     },
-    { class = "label", label = "Provider terms, usage limits and billing apply." },
+    { class = "label", label = "Provider terms, usage limits and billing apply.", x = 0, y = 3 },
   }, { "Continue", "Cancel" })
   return button == "Continue"
 end
@@ -176,8 +178,8 @@ local function ask_media_path()
   end
 
   local button, result = host.dialog.display({
-    { class = "label", label = "Media file to transcribe (audio or video):" },
-    { class = "edit", name = "path", value = "" },
+    { class = "label", label = "Media file to transcribe (audio or video):", x = 0, y = 0 },
+    { class = "edit", name = "path", value = "", x = 0, y = 1 },
   }, { "Transcribe", "Cancel" })
   if button ~= "Transcribe" then
     return nil
@@ -212,8 +214,8 @@ local function choose_draft(list)
   end
 
   local button, result = host.dialog.display({
-    { class = "label", label = "Choose a saved translation draft:" },
-    { class = "dropdown", name = "draft", items = items, value = items[1] },
+    { class = "label", label = "Choose a saved translation draft:", x = 0, y = 0 },
+    { class = "dropdown", name = "draft", items = items, value = items[1], x = 0, y = 1 },
   }, { "Open", "Cancel" })
 
   if button ~= "Open" then

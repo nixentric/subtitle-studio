@@ -8,7 +8,7 @@ Status: living document. Last updated during the MVP implementation pass.
 | --- | --- | --- |
 | Lua runtime available | **LuaJIT 2.1.1779665312** at `/opt/homebrew/bin/luajit` | `luajit -v` |
 | Standalone `lua` | **not installed** (`lua`, `lua5.1`..`lua5.4` all missing) | `which lua lua5.1 lua5.4` |
-| Aegisub app | **not installed on this machine** | `which`/`/Applications` scan |
+| Aegisub app | **Aegisub 3.4.2 installed** at `/Applications/Aegisub.app`; plugin installed into `~/Library/Application Support/Aegisub/automation/` | `open -a Aegisub`, Automation menu, plugin screenshots |
 | Aegisub Lua runtime | LuaJIT 2.1 + all standard libs (`luaL_openlibs`) | `libaegisub/lua/modules.cpp` in the Aegisub source |
 | Codex CLI | `codex-cli 0.179.0` at `~/.local/bin/codex` | `codex --version` |
 | Antigravity CLI | `1.6.1` at `/opt/homebrew/bin/agy` | `agy --version` |
@@ -16,7 +16,7 @@ Status: living document. Last updated during the MVP implementation pass.
 | OpenCode CLI | `opencode v2.6.6` at `/opt/homebrew/bin/opencode` | `opencode --version` |
 | FFmpeg | 8.1.1 at `/opt/homebrew/bin/ffmpeg` | `ffmpeg -version` |
 | whisper.cpp | **not installed** | `which whisper-cli whisper-cpp` |
-| Test suite | **310 tests, 0 failures** (LuaJIT 2.1) | `luajit tests/run.lua` |
+| Test suite | **330 tests, 0 failures** (LuaJIT 2.1) | `luajit tests/run.lua` |
 | GitHub | `gh` auth + remote `origin` | `git remote -v`, PR opened from the branch |
 
 Because the tests must run without Aegisub, every module that touches the Aegisub
@@ -43,8 +43,18 @@ against `github.com/Aegisub/Aegisub` (`libaegisub/lua/modules.cpp`,
   `comment`, `text`. **Only `text` may be rewritten by a translator.**
 * Dialog control classes are exactly: `label`, `edit`, `intedit`,
   `floatedit`, `textbox`, `dropdown`, `checkbox`, `color`, `coloralpha`,
-  `alpha`. There is **no table/grid control**, so the review UI is a
-  grid of labels + edit boxes (documented limitation, see §7).
+  `alpha`. Each control is placed in a `wxGridBagSizer` cell by `x` (column)
+  and `y` (row), both 0-based, with `width` as the column span and `height` as
+  the row span; there is no `span` key, and a control with no coordinates is
+  put on cell (0, 0) together with everything else. There is **no
+  table/grid control**, so the review UI is a grid of labels + edit boxes
+  (documented limitation, see §7).
+* Every control takes `x`, `y`, `width`, `height`; `dialog.display` puts them
+  in a `wxGridBagSizer` at `(row, column)` with `(rowspan, colspan)`, and a
+  control **without** coordinates defaults to `x=0, y=0, width=1, height=1`.
+  That default is what made all 46 settings controls pile up in the top-left
+  cell. `ui/layout.lua` therefore refuses any control without whole, numeric,
+  0-based coordinates and checks each page for shared cells.
 * `aegisub.dialog.display(dialog, buttons, button_ids) -> button, result`.
 * File pickers: `aegisub.dialog.open/save`.
 * Progress: `aegisub.progress.title/task/set/is_cancelled`; cancellation is
@@ -66,7 +76,7 @@ against `github.com/Aegisub/Aegisub` (`libaegisub/lua/modules.cpp`,
   `true` / `nil, "exit", code`; `luajit` 2.1.1761786044 from GitHub's runner
   image is one of the latter. `core/fs.lua` normalises both through one
   `exit_code` helper. Ubuntu ships no LuaFileSystem with `luajit` at all
-  (verified in a clean `ubuntu:24.04`: `require "lfs"` fails, 310 tests pass),
+  (verified in a clean `ubuntu:24.04`: `require "lfs"` fails, 330 tests pass),
   so `core.fs` must work from shell probes alone. A dedicated spec emulates
   the boolean-status, no-lfs runtime on any host.
 
@@ -227,9 +237,18 @@ with no timeout (documented limitation).
 
 ## 7. Known limitations (carried into README)
 
-* Nothing is verified inside a real Aegisub build on this machine (Aegisub is
-  not installed, so no macro, dialog, progress or undo point has run in the
-  host). That boundary is stated explicitly in the README status table.
+* **Only the dialogs are verified inside a real Aegisub build.** Aegisub 3.4.2
+  at `/Applications/Aegisub.app` renders both the settings form (four pages)
+  and the review grid correctly; macro registration, progress and undo points
+  have not been driven in the host (see §7.1 for exactly what was seen).
+* **Saving settings inside Aegisub fails on this machine**, with
+  `could not save settings: cannot create directory …/automation/subtitle-studio:
+  cannot create parent directory …/automation` even though both directories
+  exist. Something in the `aegisub.lfs` binding makes every directory look
+  missing to `core.fs` there (`require("aegisub.lfs")` itself loads), so
+  `mkdir_p` walks up the tree and gives up. That is a pre-existing filesystem
+  bug (drafts also list as empty inside the host), not a dialog-layout
+  regression; it is unfixed here.
 * whisper.cpp is not installed; the transcription CLI contract is documented
   and mock-tested, never verified against a real binary.
 * The media picker (`aegisub.dialog.open`) and the typed-path fallback have
@@ -257,6 +276,49 @@ with no timeout (documented limitation).
   completion was ever produced. The success path is mock-tested only.
 * Claude Code has no model listing command, so its model dropdown only offers
   "Provider default"; an exact id must be typed into the override field.
+
+### 7.1 Real-Aegisub verification of the dialog layout (this pass)
+
+The dialogs used to be a single pile of ~46 controls: Aegisub's dialog builder
+is a `wxGridBagSizer`, a control without `x`/`y` lands on cell (0, 0), and the
+old layout code wrote no coordinates at all. What was checked in Aegisub 3.4.2
+(`/Applications/Aegisub.app`, plugin installed into
+`~/Library/Application Support/Aegisub/automation/`):
+
+* Semantics from Aegisub's own `src/auto4_lua_dialog.cpp`: the control table
+  takes `x`, `y`, `width` (column span) and `height` (row span); there is no
+  `span` key. Aegisub logs every control it creates, which is what the
+  screenshots were cross-checked against.
+* **Settings, page 1 (AI provider)**: title and status line on their own rows,
+  then a two-column form — `provider`, `executable`, `model`, `model_id`,
+  `effort`; `< Previous`, `Next >`, `Refresh Models`, `Test Connection`,
+  `OK`, `Cancel`.
+* **Settings, page 2 (Translation)**: `source_language`, `target_language`,
+  `tone`, `batch_size`, `context_lines`, `custom_instructions` (4-row textbox
+  spanning both columns), `cache_enabled`, `memory_only_approved`; same six
+  buttons.
+* **Settings, page 3 (Transcription)**: `ffmpeg`, `whisper`,
+  `whisper_model_dir`, `whisper_model`; same six buttons.
+* **Settings, page 4 (Advanced)**: `timeout_seconds`, `retry_limit`,
+  `debug_logging`; same six buttons.
+* Paging was clicked through in the host with `< Previous` / `Next >`; the
+  dialog redraws one page at a time because the dialog API has no notebook
+  control.
+* Aegisub's log for the same run shows the cells, e.g.
+  `created control: 'provider', (1,2)(1,1)`,
+  `created control: 'custom_instructions', (0,8)(2,4)`,
+  `created control: '', (0,0)(2,1)` for the title.
+* **Review grid**: rendered a header row (`Sel`, `Approve`, `#`, `Start`,
+  `End`, `Style`, `Original`, `Translation`) and one row per draft in a
+  normal-sized window, with `Apply Approved`, `Approve Selected`,
+  `Select All`, `Clear Selection`, `< Previous`, `Next >`, `Save Draft`,
+  `Close`. Its log cells are `select_N (0,y)`, `approve_N (1,y)`, `(2..6,y)`
+  labels, `translation_N (7,y)`.
+* **Not verified in the host**: saving the settings form (blocked by the
+  pre-existing `aegisub.lfs`/`core.fs` bug above), a full translation run,
+  progress reporting and undo points. A long save-error status line used to
+  stretch the window to the screen width; it is now clipped (`ui.layout`
+  clips the status to 90 characters).
 
 ## 8. Test suite (as of this implementation pass)
 
@@ -289,8 +351,11 @@ with no timeout (documented limitation).
 * Verified in CI and manually: `--dry-run` writes nothing, a real install and
   uninstall round trip succeeds against a temporary directory, and an
   `/Applications/Aegisub.app/...` target is rejected.
-* Aegisub itself is not installed here, so "restart Aegisub and the menu
-  appears" is not verified.
+* The real install path was exercised against Aegisub 3.4.2 on this machine:
+  `installers/install-macos.sh` copied the tree into
+  `~/Library/Application Support/Aegisub/automation/`, the installed tree was
+  `diff -r`-identical to the repository, and restarting Aegisub showed the
+  **Subtitle Studio** submenu with every macro.
 
 ## 10. Whisper contract status (unverified against a real binary)
 

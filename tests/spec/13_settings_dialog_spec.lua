@@ -85,7 +85,7 @@ describe("ui.settings_dialog", function()
     local cfg = settings()
     cfg.ai.provider = "claude"
     cfg.ai.model = "claude-opus-5"
-    local page = layout.settings_page(cfg, { discovery = { models = {} } })
+    local page = layout.settings_all(cfg, { discovery = { models = {} } })
 
     local field
     for _, control in ipairs(page.controls) do
