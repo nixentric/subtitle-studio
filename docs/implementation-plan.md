@@ -1,0 +1,171 @@
+# Subtitle Studio — Implementation Plan
+
+Status: living document. Last updated during the MVP implementation pass.
+
+## 1. Environment facts (verified, not assumed)
+
+| Item | Result | How it was verified |
+| --- | --- | --- |
+| Lua runtime available | **LuaJIT 2.1.1779665312** at `/opt/homebrew/bin/luajit` | `luajit -v` |
+| Standalone `lua` | **not installed** (`lua`, `lua5.1`..`lua5.4` all missing) | `which lua lua5.1 lua5.4` |
+| Aegisub app | **not installed on this machine** | `which`/`/Applications` scan |
+| Aegisub Lua runtime | LuaJIT 2.1 + all standard libs (`luaL_openlibs`) | `libaegisub/lua/modules.cpp` in the Aegisub source |
+| Codex CLI | `codex-cli 0.179.0` at `~/.local/bin/codex` | `codex --version` |
+| Antigravity CLI | `1.6.1` at `/opt/homebrew/bin/agy` | `agy --version` |
+| OpenCode CLI | `opencode v2.6.6` at `/opt/homebrew/bin/opencode` | `opencode --version` |
+| FFmpeg | 8.1.1 at `/opt/homebrew/bin/ffmpeg` | `ffmpeg -version` |
+| whisper.cpp | **not installed** | `which whisper-cli whisper-cpp` |
+| GitHub | `gh` auth + remote `origin` | `git remote -v`, PR opened from the branch |
+
+Because the tests must run without Aegisub, every module that touches the Aegisub
+API takes it from a single injection point (`subtitle_studio.core.env`). Under
+Aegisub that resolves to the real `aegisub` global; under the test harness it
+resolves to a stub that records calls.
+
+## 2. Verified Aegisub Automation 4 API surface
+
+Read from <https://aegisub.org/docs/latest/automation/lua/> and cross-checked
+against `github.com/Aegisub/Aegisub` (`libaegisub/lua/modules.cpp`,
+`src/auto4_lua_dialog.cpp`, `libaegisub/lua/script_reader.cpp`,
+`src/libresrc/default_config.json`).
+
+* `aegisub.register_macro(name, description, process, validate, is_active)`;
+  `/` in the name creates a submenu.
+* Macro callbacks are `process(subs, selected_lines, active_line)` and
+  `validate(subs, selected_lines, active_line) -> bool[, reason]`.
+* `subs` supports `#subs`, `subs[i]` (1-based), `subs[i] = line`,
+  `subs[0] = line`, `subs.insert`, `subs.append`, `subs.delete`,
+  `subs.deleterange`. `aegisub.set_undo_point(desc)` creates the undo entry.
+* Dialogue line tables expose `class`, `section`, `raw`, `start_time`,
+  `end_time`, `style`, `actor`, `layer`, `margin_l/r/t/b`, `effect`,
+  `comment`, `text`. **Only `text` may be rewritten by a translator.**
+* Dialog control classes are exactly: `label`, `edit`, `intedit`,
+  `floatedit`, `textbox`, `dropdown`, `checkbox`, `color`, `coloralpha`,
+  `alpha`. There is **no table/grid control**, so the review UI is a
+  grid of labels + edit boxes (documented limitation, see §7).
+* `aegisub.dialog.display(dialog, buttons, button_ids) -> button, result`.
+* File pickers: `aegisub.dialog.open/save`.
+* Progress: `aegisub.progress.title/task/set/is_cancelled`; cancellation is
+  cooperative (`aegisub.cancel()` rolls the macro back).
+* Paths: `aegisub.decode_path("?user/…")`. Default include path is
+  `?user/automation/include/|?data/automation/include/`
+  (`src/libresrc/default_config.json`), and a script's own directory is always
+  on `package.path`, so `require "subtitle_studio.…"` resolves without the user
+  touching preferences.
+* Available modules: `aegisub.re`, `aegisub.unicode`
+  (`to_upper_case`/`to_lower_case`/`to_fold_case`), `aegisub.lfs`
+  (`dir_new`/`dir_next`/`get_mode`/`get_size`/`mkdir`/`rmdir`/`touch`…),
+  `lpeg`, `luabins`, plus `ffi` from LuaJIT.
+* **No JSON module is shipped.** Subtitle Studio therefore ships its own
+  strict pure-Lua JSON codec (`core/json.lua`), which is also what makes the
+  translation cache/drafts portable.
+
+## 3. Verified CLI contracts
+
+### Codex (`codex-cli 0.179.0`)
+
+* Non-interactive: `codex exec [OPTIONS] [PROMPT]`.
+* Useful flags confirmed in `codex exec --help`: `-m/--model`,
+  `-c/--config key=value`, `-s/--sandbox read-only|workspace-write|danger-full-access`,
+  `--json` (JSONL events), `-o/--output-last-message <FILE>`,
+  `--output-schema <FILE>`, `--skip-git-repo-check`, `--ephemeral`.
+* Auth: `codex login status` → `Logged in using ChatGPT` (exit 0).
+* Model discovery: App Server JSON-RPC over stdio.
+  `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{…}}}`
+  then `{"jsonrpc":"2.0","id":2,"method":"model/list","params":{}}`.
+  Verified response fields: `data[].id`, `displayName`, `description`,
+  `isDefault`, `defaultReasoningEffort`,
+  `supportedReasoningEfforts[].reasoningEffort`, `inputModalities[]`,
+  `hidden`. **The process exits when stdin closes**, so the handshake runs
+  from a generated driver script that keeps stdin open while the response
+  file is polled (see `providers/jsonrpc.lua`).
+* Observed JSONL event shape: `{"type":"item.completed","item":{"type":"agent_message","text":"PONG"}}`.
+
+### Antigravity (`agy 1.6.1`)
+
+* Print mode: `agy --print='<prompt>'` — the prompt **must** be attached to the
+  flag; a positional prompt is rejected (`--print took "--output-format" as its
+  prompt`). Verified.
+* Flags: `--model`, `--effort none|low|medium|high|xhigh|max`,
+  `--output-format text|json|stream-json`, `--json-schema`,
+  `--disable-slash-commands`, `--sandbox`, `--print-timeout`.
+* Auth: `agy login --status` (exit 0 + `Signed in as …`).
+* Models: `agy models` → `id<TAB>Display Name` lines. Verified 23 models.
+
+### OpenCode (`opencode v2.6.6`)
+
+* Non-interactive: `opencode run [--format default|json] [--model provider/model#variant] <message…>`.
+* Flags: `--model/-m`, `--format`, `--archived`, `--auto`, `--session`.
+* Auth: `opencode auth list` → `<Provider>  <Name>  stored`.
+* Models: `opencode models` → one `provider/model` (optionally `#variant`) per line.
+* Verified JSONL: `{"type":"text","part":{"type":"text","text":"PONG"}}`
+  and `{"type":"step_finish","part":{"tokens":{…}}}`.
+
+## 4. Architecture
+
+```
+automation/autoload/subtitle-studio.lua   entry point (path bootstrap + macros)
+automation/include/subtitle_studio/
+  core/         env, json, process, shell, fs, paths, config, log, errors, hash, sleep
+  providers/    base, registry, discovery, jsonrpc, codex, antigravity, opencode
+  transcription/ ffmpeg, whisper, models, segmenter, generator
+  translation/  protector, prompt, validator, batching, glossary, memory, checks, engine
+  review/       session, drafts, apply
+  storage/      settings, cache
+  ui/           layout, text, progress, review_dialog, settings_dialog
+  app.lua       macro orchestration (generate/translate/review/settings)
+tests/          framework.lua, run.lua, spec/*, fixtures/bin/*
+installers/     install-macos.sh, uninstall-macos.sh
+```
+
+Design rules enforced in code:
+
+1. **No global state.** Every module returns a table; dependencies are passed
+   in (`ctx`), with a single `env` shim for the Aegisub API.
+2. **No shell string interpolation of subtitle text.** `core/shell.lua` quotes
+   each argv element; subtitle text only ever travels through stdin
+   (`--print=` argv or a file), never through an unquoted command line.
+3. **Providers are data-driven.** `providers/registry.lua` maps an id to an
+   adapter; adding a CLI never touches the translation engine.
+4. **Nothing is applied to the document except validated, approved lines.**
+5. **No hardcoded model identifiers anywhere** (enforced by a test that greps
+   the source for the model names observed on this machine).
+
+## 5. Phase order (and what "done" means)
+
+| Phase | Content | Verification |
+| --- | --- | --- |
+| 1 | Foundation: env shim, JSON, process, fs/paths, config, settings dialog, CLI discovery, model discovery | `luajit tests/run.lua` |
+| 2 | Translation: protector, prompt, validator, batching, memory, engine | unit tests + mock CLIs |
+| 3 | Review: session, drafts, review dialog, apply | unit tests on draft/apply logic |
+| 4 | Transcription: ffmpeg/whisper detection, model discovery, segmenter | unit tests on the segmenter + mock whisper |
+| 5 | Reliability: glossary, checks, installers, CI, docs | CI green |
+
+## 6. Process execution strategy
+
+Aegisub only exposes `io.popen` / `os.execute`, which cannot give exit codes,
+timeouts or cancellation on their own. `core/process.lua` therefore writes a
+per-job `run.sh` that:
+
+1. starts the real argv as a child with `stdin`/`stdout`/`stderr` redirected to
+   files in a dedicated job directory,
+2. traps `TERM`/`INT` and forwards them to the child (this is how timeout and
+   the Cancel button kill the process tree),
+3. writes the child's exit status to `cmd.exit`.
+
+Lua polls `cmd.exit` (with `core/sleep.lua`), so timeout, cancellation and
+incremental progress all work without a server, threads or FFI forking.
+POSIX is the supported path; Windows falls back to a blocking `os.execute`
+with no timeout (documented limitation).
+
+## 7. Known limitations (carried into README)
+
+* Aegisub has no grid/table control: the review screen is a paginated native
+  grid built from labels and edit boxes, not a real spreadsheet widget.
+* Cancellation during AI inference is best-effort (SIGTERM + SIGKILL to the
+  child); a provider that ignores SIGTERM can linger briefly.
+* Windows process control is degraded (see §6).
+* Model discovery depends on the provider's own CLI; when it fails we surface
+  the error and offer the provider default, never a guessed model id.
+* Nothing is verified inside a real Aegisub build on this machine — that
+  boundary is stated explicitly in the README status table.
