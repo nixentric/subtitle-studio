@@ -57,6 +57,13 @@ end
 
 --- Model discovery through the App Server JSON-RPC handshake.
 function M.list_models(ctx)
+  -- model/list params are an object with optional fields (cursor,
+  -- includeHidden, limit, modelProvider, per `codex app-server
+  -- generate-json-schema`). An empty Lua table would encode as `[]`, which
+  -- the server rejects with "invalid length 0, expected struct
+  -- ModelListParams with 4 elements", so tag it as an object explicitly.
+  local params = require("subtitle_studio.core.json").object({})
+
   local responses, diagnostics, err = jsonrpc.converse({ ctx.executable, "app-server" }, {
     {
       jsonrpc = "2.0",
@@ -66,7 +73,7 @@ function M.list_models(ctx)
         clientInfo = { name = "subtitle-studio", version = "0.1.0" },
       },
     },
-    { jsonrpc = "2.0", id = 2, method = "model/list", params = {} },
+    { jsonrpc = "2.0", id = 2, method = "model/list", params = params },
   }, {
     timeout_ms = ctx.timeout_ms or 30000,
     poll_ms = ctx.poll_ms or 50,

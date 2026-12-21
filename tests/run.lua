@@ -67,7 +67,11 @@ _G.SUBTITLE_STUDIO_SANDBOX = sandbox_root
 local spec_dir = tests_dir .. "/spec"
 local entries = fs.list_dir(spec_dir)
 if not entries then
-  io.stderr:write("fatal: cannot read " .. spec_dir .. "\n")
+  io.stderr:write(string.format(
+    "fatal: cannot read %s (tests_dir=%s root=%s has_lfs=%s cwd=%s test_d=%s)\n",
+    spec_dir, tests_dir, root, tostring(fs.has_lfs),
+    tostring(os.getenv("PWD")), tostring(os.execute("test -d " .. spec_dir))
+  ))
   os.exit(2)
 end
 

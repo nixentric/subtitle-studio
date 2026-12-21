@@ -78,15 +78,33 @@ end
 --- 'file' | 'directory' | 'link' | nil
 function M.type_of(path)
   if lfs then
-    local mode = lfs.get_mode and lfs.get_mode(path)
-    if mode == nil then
-      -- aegisub.lfs returns nil + err for missing paths
-      return nil
+    -- Aegisub exposes its own `aegisub.lfs` (get_mode), while a system
+    -- LuaFileSystem (what some CI images ship for other Lua packages) only
+    -- offers `attributes`. Treating plain lfs as aegisub.lfs made every
+    -- directory look missing, which broke the test runner on those images.
+    if lfs.get_mode then
+      local mode = lfs.get_mode(path)
+      if mode == nil then
+        return nil
+      end
+      if mode == "file" or mode == "directory" or mode == "link" then
+        return mode
+      end
+      return "other"
     end
-    if mode == "file" or mode == "directory" or mode == "link" then
-      return mode
+    if lfs.attributes then
+      local ok, attributes = pcall(lfs.attributes, path)
+      if not ok or attributes == nil then
+        return nil
+      end
+      local mode = attributes.mode
+      if mode == "file" or mode == "directory" or mode == "link" then
+        return mode
+      end
+      return "other"
     end
-    return "other"
+    -- An lfs binding with neither accessor: fall through to the shell probe.
+    lfs = nil
   end
   if M.is_windows then
     local status = os.execute('if exist ' .. shell_quote(path) .. "\\* (exit 2) else (if exist " .. shell_quote(path) .. " (exit 1) else (exit 0))")

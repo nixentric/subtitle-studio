@@ -203,7 +203,11 @@ function M.run(opts)
   local filter = opts.filter
   local passed = 0
   local failed = 0
-  local started = os.clock()
+  local slow = {}
+  -- Wall clock, not os.clock(): os.clock() is CPU time, so a test that
+  -- blocks in a subprocess for 15s used to report "0.07s" and hide it.
+  local clock = require("subtitle_studio.core.clock")
+  local started = clock.now_ms()
 
   for _, test in ipairs(tests) do
     local include = true
@@ -211,16 +215,26 @@ function M.run(opts)
       include = false
     end
     if include then
+      -- Flush before every test: when a test hangs (a real subprocess, a
+      -- blocking read) the last printed name is the one to look at.
       io.write("  ")
+      io.stdout:flush()
+      local test_started = clock.now_ms()
       local ok, err = xpcall(test.fn, function(e)
         return tostring(e) .. "\n" .. debug.traceback("", 2)
       end)
+      local test_elapsed = clock.now_ms() - test_started
+      if test_elapsed >= 1000 then
+        slow[#slow + 1] = { name = test.name, ms = test_elapsed }
+      end
       if ok then
         passed = passed + 1
         io.write("ok   " .. test.name .. "\n")
+        io.stdout:flush()
       else
         failed = failed + 1
         io.write("FAIL " .. test.name .. "\n")
+        io.stdout:flush()
         failures[#failures + 1] = {
           name = test.name,
           error = err,
@@ -231,8 +245,15 @@ function M.run(opts)
     end
   end
 
-  local elapsed = os.clock() - started
+  local elapsed = (clock.now_ms() - started) / 1000
   io.write("\n")
+  if #slow > 0 then
+    io.write("Slow tests (>= 1000ms wall):\n")
+    for _, entry in ipairs(slow) do
+      io.write(string.format("  %6dms  %s\n", entry.ms, entry.name))
+    end
+    io.write("\n")
+  end
   if #failures > 0 then
     io.write(string.format("%d passed, %d failed (%.2fs)\n", passed, failed, elapsed))
     io.write("\nFailures:\n")

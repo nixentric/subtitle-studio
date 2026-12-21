@@ -42,7 +42,7 @@ Current suite: **309 tests, 0 failures** under LuaJIT 2.1.
 
 | Item | Evidence |
 | --- | --- |
-| CLI versions / auth / model discovery on this machine | `codex-cli 0.179.0` (`codex login status` → logged in, app-server `model/list`), `agy 1.6.1` (`agy models`), `opencode v2.6.6` (`opencode models`), `claude 2.1.326` (`claude auth status` → JSON). Recorded in `docs/implementation-plan.md`. |
+| CLI versions / auth / model discovery on this machine | `codex-cli 0.179.0` (`codex login status` → logged in; app-server `model/list` → **9 models** live, schema checked with `codex app-server generate-json-schema`), `agy 1.6.1` (`agy models`), `opencode v2.6.6` (`opencode models`), `claude 2.1.326` (`claude auth status` → JSON). Recorded in `docs/implementation-plan.md`. |
 | Real one-shot provider calls | The adapters' arg/parse logic was checked against those CLIs; the tests themselves use mock binaries so CI needs no credentials. |
 | FFmpeg presence | `ffmpeg 8.1.1` installed; flags used here come from its own `-h`/`-version` output. Automated tests use a mock FFmpeg. |
 

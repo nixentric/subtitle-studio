@@ -77,15 +77,29 @@ describe("providers.codex", function()
   it("discovers models through the app-server JSON-RPC handshake", function()
     local listing, err = codex.list_models({ executable = mock("mock-codex"), timeout_ms = 15000 })
     assert_nil(err)
+    -- The fixture is trimmed from a real `model/list` response recorded from
+    -- codex-cli 0.179.0, plus one entry with `"hidden": true` to keep the
+    -- filter branch exercised.
     assert_equal(#listing.models, 3, "hidden models must be filtered out")
     local first = listing.models[1]
     assert_equal(first.id, "gpt-6.3-astra")
     assert_equal(first.display_name, "GPT-6.3-Astra")
-    assert_equal(first.reasoning_efforts, { "low", "medium", "high" })
+    assert_equal(first.reasoning_efforts, {
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max",
+      "ultra",
+      "persistent",
+    })
     assert_equal(first.default_effort, "low")
     assert_true(first.is_default)
     assert_true(first.supports_text)
     assert_equal(first.source, "app-server")
+    for _, model in ipairs(listing.models) do
+      assert_true(model.id ~= "gpt-hidden-example", "hidden entry leaked into the list")
+    end
   end)
 
   it("reports an empty model list as an error", function()
@@ -114,10 +128,17 @@ describe("providers.codex", function()
   end)
 
   it("reports a crashed app server", function()
+    local clock = require("subtitle_studio.core.clock")
     local script, dir = env_script("mock-codex", { MOCK_CODEX_MODELS_MODE = "crash" })
+    local started = clock.now_ms()
     local listing, err = codex.list_models({ executable = script, timeout_ms = 15000 })
+    local elapsed = clock.now_ms() - started
     assert_nil(listing)
     assert_not_nil(err)
+    -- A dead server must be noticed, not waited out: this used to take the
+    -- full 15s budget because the poll loop only checked the timeout.
+    assert_equal(err.code, "provider_error")
+    assert_true(elapsed < 5000, "a crashed app server waited " .. elapsed .. "ms")
     fs.remove(dir)
   end)
 
