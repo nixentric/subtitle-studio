@@ -61,19 +61,6 @@ M.DEFAULTS = {
     model_cache_ttl_ms = 6 * 60 * 60 * 1000,
     sandbox = true,
   },
-  transcription = {
-    ffmpeg = "",
-    whisper = "",
-    model_dir = "",
-    model = "",
-    language = "auto",
-    max_line_chars = 42,
-    max_cps = 20,
-    min_duration_ms = 700,
-    max_duration_ms = 7000,
-    merge_gap_ms = 200,
-    threads = 0,
-  },
   translation = {
     source_language = "auto",
     target_language = "en",
@@ -244,45 +231,6 @@ function M.normalize(cfg)
     issue("ai.sandbox", reason)
   end
   ai.sandbox = value
-
-  if type(cfg.transcription) ~= "table" then
-    cfg.transcription = util.deep_copy(defaults.transcription)
-  end
-  local tr = cfg.transcription
-  for _, key in ipairs({ "ffmpeg", "whisper", "model_dir", "model" }) do
-    tr[key] = as_string(tr[key], defaults.transcription[key])
-  end
-  tr.language = as_string(tr.language, defaults.transcription.language)
-  value, reason = as_number(tr.max_line_chars, defaults.transcription.max_line_chars, 10, 200)
-  if reason then
-    issue("transcription.max_line_chars", reason)
-  end
-  tr.max_line_chars = value
-  value, reason = as_number(tr.max_cps, defaults.transcription.max_cps, 5, 60)
-  if reason then
-    issue("transcription.max_cps", reason)
-  end
-  tr.max_cps = value
-  value, reason = as_number(tr.min_duration_ms, defaults.transcription.min_duration_ms, 100, 10000)
-  if reason then
-    issue("transcription.min_duration_ms", reason)
-  end
-  tr.min_duration_ms = value
-  value, reason = as_number(tr.max_duration_ms, defaults.transcription.max_duration_ms, 500, 30000)
-  if reason then
-    issue("transcription.max_duration_ms", reason)
-  end
-  tr.max_duration_ms = value
-  value, reason = as_number(tr.merge_gap_ms, defaults.transcription.merge_gap_ms, 0, 5000)
-  if reason then
-    issue("transcription.merge_gap_ms", reason)
-  end
-  tr.merge_gap_ms = value
-  value, reason = as_number(tr.threads, defaults.transcription.threads, 0, 64)
-  if reason then
-    issue("transcription.threads", reason)
-  end
-  tr.threads = value
 
   if type(cfg.translation) ~= "table" then
     cfg.translation = util.deep_copy(defaults.translation)

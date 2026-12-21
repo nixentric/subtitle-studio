@@ -104,7 +104,7 @@ end
 describe("ui.layout settings grid", function()
   it("gives every control on every page an explicit, unique cell", function()
     local pages = layout.settings_pages(settings(), {})
-    assert_equal(#pages, 4, "AI, Translation, Transcription and Advanced")
+    assert_equal(#pages, 3, "AI, Translation and Advanced")
     for index, page in ipairs(pages) do
       assert_page_grid(page, "settings page " .. index .. " (" .. tostring(page.id) .. ")")
     end
@@ -174,8 +174,7 @@ describe("ui.layout settings grid", function()
       "provider", "executable", "model", "model_id", "effort", "source_language",
       "target_language", "tone", "batch_size", "context_lines",
       "custom_instructions", "cache_enabled", "memory_only_approved",
-      "timeout_seconds", "retry_limit", "debug_logging", "ffmpeg", "whisper",
-      "whisper_model_dir", "whisper_model",
+      "timeout_seconds", "retry_limit", "debug_logging",
     }
     local seen = {}
     for _, page in ipairs(layout.settings_pages(settings(), {})) do
@@ -313,7 +312,6 @@ describe("ui.settings_dialog paging", function()
       { "Next >", {} },
       { "Next >", {} },
       { "Next >", {} },
-      { "Next >", {} },
       { "OK", {} },
     })
     env.set(api)
@@ -322,13 +320,12 @@ describe("ui.settings_dialog paging", function()
 
     assert_true(ok, tostring(outcome))
     assert_equal(outcome.action, "saved")
-    assert_equal(#seen, 6)
-    assert_contains(seen[1], "page 1 of 4")
-    assert_contains(seen[2], "page 1 of 4", "Previous on the first page stays put")
-    assert_contains(seen[3], "page 2 of 4")
-    assert_contains(seen[4], "page 3 of 4")
-    assert_contains(seen[5], "page 4 of 4")
-    assert_contains(seen[6], "page 4 of 4", "Next on the last page stays put")
+    assert_equal(#seen, 5)
+    assert_contains(seen[1], "page 1 of 3")
+    assert_contains(seen[2], "page 1 of 3", "Previous on the first page stays put")
+    assert_contains(seen[3], "page 2 of 3")
+    assert_contains(seen[4], "page 3 of 3")
+    assert_contains(seen[5], "page 3 of 3", "Next on the last page stays put")
   end)
 
   it("keeps an edited value when paging to another page", function()

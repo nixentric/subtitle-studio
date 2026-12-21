@@ -56,7 +56,7 @@ describe("packaging", function()
   end)
 
   it("ships executable mock CLIs used by the tests", function()
-    for _, name in ipairs({ "mock-codex", "mock-claude", "mock-agy", "mock-opencode", "mock-whisper", "mock-ffmpeg" }) do
+    for _, name in ipairs({ "mock-codex", "mock-claude", "mock-agy", "mock-opencode" }) do
       local path = ROOT .. "/tests/fixtures/bin/" .. name
       assert_true(fs.is_file(path), "missing mock CLI: " .. name)
       assert_true(is_executable(path), "mock CLI is not executable: " .. name)

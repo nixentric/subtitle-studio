@@ -218,8 +218,7 @@ describe("ui.layout settings page", function()
       "provider", "executable", "model", "model_id", "effort", "source_language",
       "target_language", "tone", "batch_size", "context_lines",
       "custom_instructions", "cache_enabled", "memory_only_approved",
-      "timeout_seconds", "retry_limit", "debug_logging", "ffmpeg", "whisper",
-      "whisper_model_dir", "whisper_model",
+      "timeout_seconds", "retry_limit", "debug_logging",
     }) do
       assert_not_nil(names[name], "missing settings control: " .. name)
     end
