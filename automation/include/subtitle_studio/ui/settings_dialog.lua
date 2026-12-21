@@ -16,6 +16,28 @@ local util = require("subtitle_studio.core.util")
 
 local M = {}
 
+--- Only the controls the user actually edited since the page was drawn.
+-- Aegisub hands back every control on the page, including untouched ones, and
+-- re-applying those would rewrite settings with whatever the widget displayed
+-- (a model id from the discovery list, say) instead of what is configured.
+-- Paging redraws the dialog, so "changed on this page" is all that is safe to
+-- apply.
+-- @param page layout.settings_page result (for the rendered control values)
+-- @param result table returned by `aegisub.dialog.display`
+local function changed_result(page, result)
+  local changed = {}
+  for _, control in ipairs(page.controls) do
+    local name = control.name
+    if type(name) == "string" then
+      local value = result[name]
+      if value ~= nil and value ~= control.value then
+        changed[name] = value
+      end
+    end
+  end
+  return changed
+end
+
 local function apply_result(settings, page, result)
   local ai = settings.ai
   local translation = settings.translation
@@ -126,19 +148,32 @@ function M.run(settings, opts)
     version = opts.version,
   }
 
+  -- Settings has four pages; Aegisub has no notebook control, so the dialog
+  -- is redrawn one page at a time and "< Previous" / "Next >" move between
+  -- them. Edits are applied to `settings` before the page changes, which is
+  -- why an untouched page cannot lose a value (see `changed_result`).
+  local page_index = 1
+
   while true do
-    local page = layout.settings_page(settings, state)
-    local valid, validation_err = layout.validate(page.controls)
+    local pages = layout.settings_pages(settings, state)
+    if page_index > #pages then
+      page_index = #pages
+    elseif page_index < 1 then
+      page_index = 1
+    end
+    local page = pages[page_index]
+
+    local valid, validation_err = layout.validate_page(page)
     if not valid then
       return nil, validation_err
     end
 
-    local button, result = api.dialog.display(page.controls, layout.SETTINGS_BUTTONS)
+    local button, result = api.dialog.display(page.controls, page.buttons or layout.SETTINGS_BUTTONS)
     if button == nil or button == "Cancel" then
       return { action = "cancelled", settings = settings }
     end
     result = result or {}
-    apply_result(settings, page, result)
+    apply_result(settings, page, changed_result(page, result))
 
     local _, issues = config.normalize(settings)
     if #issues > 0 then
@@ -157,6 +192,14 @@ function M.run(settings, opts)
         end
       else
         return { action = "saved", settings = settings }
+      end
+    elseif button == "< Previous" then
+      if page_index > 1 then
+        page_index = page_index - 1
+      end
+    elseif button == "Next >" then
+      if page_index < #pages then
+        page_index = page_index + 1
       end
     elseif button == "Refresh Models" then
       if opts.refresh_models then

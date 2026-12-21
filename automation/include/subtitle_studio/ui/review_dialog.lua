@@ -42,12 +42,12 @@ function M.run(session, opts)
 
   while true do
     local page = layout.review_page(session)
-    local valid, validation_err = layout.validate(page.controls)
+    local valid, validation_err = layout.validate_page(page)
     if not valid then
       return nil, validation_err
     end
 
-    local button, result = api.dialog.display(page.controls, layout.REVIEW_BUTTONS)
+    local button, result = api.dialog.display(page.controls, page.buttons or layout.REVIEW_BUTTONS)
     if button == nil then
       return { action = "closed" }
     end

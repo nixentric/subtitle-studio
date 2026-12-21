@@ -46,14 +46,14 @@ end)
 describe("ui.layout control validation", function()
   it("accepts every supported class", function()
     for class in pairs(layout.SUPPORTED_CLASSES) do
-      local ok, err = layout.validate({ { class = class } })
+      local ok, err = layout.validate({ { class = class, x = 0, y = 0 } })
       assert_true(ok, "class should be supported: " .. class)
       assert_nil(err)
     end
   end)
 
   it("rejects unsupported classes such as a grid", function()
-    local ok, err = layout.validate({ { class = "label" }, { class = "grid" } })
+    local ok, err = layout.validate({ { class = "label", x = 0, y = 0 }, { class = "grid", x = 0, y = 1 } })
     assert_nil(ok)
     assert_equal(err.code, errors.codes.UNSUPPORTED)
     assert_equal(err.detail.index, 2)
@@ -150,13 +150,13 @@ describe("ui.layout settings page", function()
   end
 
   it("builds a valid page with every supported class", function()
-    local page = layout.settings_page(settings(), {})
+    local page = layout.settings_all(settings(), {})
     local ok, err = layout.validate(page.controls)
     assert_true(ok, tostring(err and err.message))
   end)
 
   it("offers exactly the registered providers", function()
-    local page = layout.settings_page(settings(), {})
+    local page = layout.settings_all(settings(), {})
     local items, lookup, selected = layout.provider_items(settings())
 
     assert_equal(#items, #registry.ids())
@@ -176,7 +176,7 @@ describe("ui.layout settings page", function()
   end)
 
   it("maps the target language and tone labels back to codes", function()
-    local page = layout.settings_page(settings(), {})
+    local page = layout.settings_all(settings(), {})
     assert_equal(layout.language_code("Indonesian"), "id")
     assert_equal(layout.language_code("not a language"), nil)
     assert_equal(page.maps.tone["Formal"], "formal")
@@ -191,7 +191,7 @@ describe("ui.layout settings page", function()
   end)
 
   it("shows the detected version and discovery status", function()
-    local page = layout.settings_page(settings(), {
+    local page = layout.settings_all(settings(), {
       status = "Codex CLI found",
       version = "0.179.0",
     })
@@ -207,7 +207,7 @@ describe("ui.layout settings page", function()
   end)
 
   it("offers a documented set of settings fields", function()
-    local page = layout.settings_page(settings(), {})
+    local page = layout.settings_all(settings(), {})
     local names = {}
     for _, control in ipairs(page.controls) do
       if control.name then

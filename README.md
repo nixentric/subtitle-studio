@@ -33,10 +33,10 @@ proven it against the real thing yet.
 | Review | pagination, selection, editing, approval rules, draft persistence, apply planning (conflicts, invalid lines), the single write path (text only), dialog driver against a scripted fake Aegisub API |
 | Quality checks | unchanged text, markup drift, dropped line breaks, leftover placeholders, line length, reading speed, repeated words, glossary omissions |
 | Transcription | whisper.cpp JSON parsing and argv, local model listing, deterministic segmentation/merging/clamping, FFmpeg argv shape, the full media → WAV → transcript → line pipeline through mock FFmpeg/whisper CLIs |
-| UI layout | every dialog is built only from Aegisub's supported control classes; unsupported classes are rejected by validation |
+| UI layout | every dialog is built only from Aegisub's supported control classes; every control carries explicit `x`/`y`/`width`/`height` cells, no two controls share a cell on a page, cells stay inside the declared grid, and the paged settings form carries its six buttons on every page |
 | Packaging | autoload entry point, installer executability, mock CLI executability, absence of hardcoded model ids, installer dry run and sandboxed install/uninstall round trip |
 
-Current suite: **310 tests, 0 failures** under LuaJIT 2.1.
+Current suite: **330 tests, 0 failures** under LuaJIT 2.1.
 
 ### Implemented, but only manually verified (no automated test)
 
@@ -45,12 +45,14 @@ Current suite: **310 tests, 0 failures** under LuaJIT 2.1.
 | CLI versions / auth / model discovery on this machine | `codex-cli 0.179.0` (`codex login status` → logged in; app-server `model/list` → **9 models** live, schema checked with `codex app-server generate-json-schema`), `agy 1.6.1` (`agy models`), `opencode v2.6.6` (`opencode models`), `claude 2.1.326` (`claude auth status` → JSON). Recorded in `docs/implementation-plan.md`. |
 | Real one-shot provider calls | The adapters' arg/parse logic was checked against those CLIs; the tests themselves use mock binaries so CI needs no credentials. |
 | FFmpeg presence | `ffmpeg 8.1.1` installed; flags used here come from its own `-h`/`-version` output. Automated tests use a mock FFmpeg. |
+| Aegisub 3.4.2 dialogs | Aegisub 3.4.2 is installed at `/Applications/Aegisub.app` and the plugin was installed into `~/Library/Application Support/Aegisub/automation/`. The settings form was opened and paged through all four pages (`< Previous` / `Next >`) with a screenshot of each, and the review grid rendered its header row plus one row per draft in a normal-sized window. Aegisub's own log confirms the cells, e.g. `created control: 'provider', (1,2)(1,1)` and `custom_instructions', (0,8)(2,4)`; screenshots are referenced in `docs/implementation-plan.md` §7. |
 
 ### Implemented but **not verified** against the real runtime
 
 | Item | Why it is unverified |
 | --- | --- |
-| Running inside Aegisub | Aegisub is not installed on the development machine. Macro registration, dialogs, progress and undo points are exercised only against a fake API. |
+| Running inside Aegisub | Only the dialogs were opened there. Macro registration, the progress window, undo points and a full translation run inside Aegisub are exercised only against a fake API; there is no automated test that drives the host. |
+| Saving settings inside Aegisub | The dialog opens and validates, but pressing OK fails with `could not save settings: cannot create directory …/automation/subtitle-studio: cannot create parent directory …/automation` although both directories exist. Something in the `aegisub.lfs` binding makes existing directories look missing to `core.fs` (it also empties the draft list inside Aegisub). A pre-existing filesystem bug, not introduced by the dialog work. |
 | whisper.cpp transcription | `whisper-cli` is not installed. The `-m/-f/-l/-oj/-of` contract is taken from whisper.cpp's documented CLI and covered by a mock; a real binary has never run this code. |
 | Media file selection | `aegisub.dialog.open` is used when present, with a typed-path fallback. Neither has been clicked in a real Aegisub build. |
 | Full translation in Aegisub | Text is generated into drafts and applied only after approval; that workflow has not been run inside Aegisub. |
@@ -215,7 +217,7 @@ provider/whisper/ffmpeg interaction is a local mock under
 `tests/fixtures/bin/`. CI (`.github/workflows/ci.yml`) compiles every module,
 runs the suite, lints the shell scripts, checks packaging, and performs a
 sandboxed installer round trip. A clean `ubuntu:24.04` with apt's `luajit`
-(same 310 tests, no LuaFileSystem) also passes. CI's runner build differs
+(same 330 tests, no LuaFileSystem) also passes. CI's runner build differs
 again: its `os.execute` returns `true, "exit", 0` rather than a wait status,
 which is why a dedicated spec reproduces both conditions on any host — a
 `status == 0` check used to make every directory look missing there.
