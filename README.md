@@ -4,7 +4,7 @@ Subtitle Studio is a native **Aegisub Automation 4 Lua** plugin for AI subtitle
 translation, review and local speech transcription. It runs inside Aegisub: no
 separate app, no server, no Electron/Tauri shell, no Rust/Node/Python backend.
 It talks to AI providers only through the CLIs you already installed
-(`codex`, `agy`, `opencode`) and to Whisper only through a local
+(`codex`, `claude`, `agy`, `opencode`) and to Whisper only through a local
 `whisper-cli` binary and FFmpeg.
 
 **What it is not:** it does not bundle a model, does not download models, does
@@ -27,7 +27,7 @@ proven it against the real thing yet.
 | --- | --- |
 | Foundation | strict pure-Lua JSON codec, UTF-8 helpers, error objects, config schema/validation, settings and draft JSON stores, hashing, logging, paths |
 | Process control | generated POSIX driver script: stdin/stdout/stderr capture, real exit codes, timeouts, cancellation, process-group termination, cleanup |
-| Provider adapters | Codex, Antigravity (`agy`) and OpenCode argument construction, JSONL parsing, auth/version checks, model discovery parsing and error paths — against mock CLIs that reproduce the verified output shapes |
+| Provider adapters | Codex, Claude Code (`claude`), Antigravity (`agy`) and OpenCode argument construction, JSON/JSONL parsing, auth/version checks, model discovery parsing and error paths — against mock CLIs that reproduce the verified output shapes |
 | Model discovery | provider model lists, provider-default option, cache, never inventing a model id, reasoning-effort options |
 | Translation | ASS tag/line-break/drawing protection and strict restore, prompt construction, JSON response validation, batching with context, glossary matching, translation memory keys/LRU/quarantine, retries, cancellation, draft ordering |
 | Review | pagination, selection, editing, approval rules, draft persistence, apply planning (conflicts, invalid lines), the single write path (text only), dialog driver against a scripted fake Aegisub API |
@@ -36,13 +36,13 @@ proven it against the real thing yet.
 | UI layout | every dialog is built only from Aegisub's supported control classes; unsupported classes are rejected by validation |
 | Packaging | autoload entry point, installer executability, mock CLI executability, absence of hardcoded model ids, installer dry run and sandboxed install/uninstall round trip |
 
-Current suite: **292 tests, 0 failures** under LuaJIT 2.1.
+Current suite: **309 tests, 0 failures** under LuaJIT 2.1.
 
 ### Implemented, but only manually verified (no automated test)
 
 | Item | Evidence |
 | --- | --- |
-| CLI versions / auth / model discovery on this machine | `codex-cli 0.179.0` (`codex login status` → logged in, app-server `model/list`), `agy 1.6.1` (`agy models`), `opencode v2.6.6` (`opencode models`). Recorded in `docs/implementation-plan.md`. |
+| CLI versions / auth / model discovery on this machine | `codex-cli 0.179.0` (`codex login status` → logged in, app-server `model/list`), `agy 1.6.1` (`agy models`), `opencode v2.6.6` (`opencode models`), `claude 2.1.326` (`claude auth status` → JSON). Recorded in `docs/implementation-plan.md`. |
 | Real one-shot provider calls | The adapters' arg/parse logic was checked against those CLIs; the tests themselves use mock binaries so CI needs no credentials. |
 | FFmpeg presence | `ffmpeg 8.1.1` installed; flags used here come from its own `-h`/`-version` output. Automated tests use a mock FFmpeg. |
 
@@ -54,6 +54,8 @@ Current suite: **292 tests, 0 failures** under LuaJIT 2.1.
 | whisper.cpp transcription | `whisper-cli` is not installed. The `-m/-f/-l/-oj/-of` contract is taken from whisper.cpp's documented CLI and covered by a mock; a real binary has never run this code. |
 | Media file selection | `aegisub.dialog.open` is used when present, with a typed-path fallback. Neither has been clicked in a real Aegisub build. |
 | Full translation in Aegisub | Text is generated into drafts and applied only after approval; that workflow has not been run inside Aegisub. |
+| A successful Claude Code completion | `claude 2.1.326` is installed here, but its account is signed out (`claude auth status` → `"loggedIn": false`), so the adapter was verified on real version/auth/argv/error-envelope output only. A real translation through `claude` has not happened yet; the mock covers the success path. |
+| Claude Code model discovery | Claude Code exposes no model listing command, so the adapter reports "unsupported" and the UI falls back to the provider default plus a manual model id override. |
 
 ### Not implemented / planned
 
@@ -62,6 +64,7 @@ Current suite: **292 tests, 0 failures** under LuaJIT 2.1.
 | Whisper model download or conversion | Not implemented. Subtitle Studio only lists local `.bin` files and refuses to guess; download is left to the user. |
 | Glossary editor UI | The engine and prompt support glossaries, but the settings dialog has no editor; entries currently live in `settings.json`. |
 | Provider fallback between CLIs | Not implemented. |
+| Claude Code model discovery | `claude` has no model listing command. The provider always shows "Provider default"; use the model id override field for an exact name. |
 | Windows process control | POSIX only. The Windows path degrades to a blocking call without timeouts/cancellation. |
 | Model-quality features | Speaker diarization, forced alignment, karaoke timing, batch project translation: out of scope for this MVP. |
 | Automatic updates / notarized app packaging | Not applicable: this is a user Automation script, not an app. |
@@ -73,6 +76,7 @@ Current suite: **292 tests, 0 failures** under LuaJIT 2.1.
 * Aegisub with Automation 4 (LuaJIT) — any current build.
 * One AI CLI, already authenticated:
   * [Codex CLI](https://github.com/openai/codex) (`codex`)
+  * [Claude Code](https://code.claude.com) (`claude`)
   * Antigravity CLI (`agy`)
   * [OpenCode](https://opencode.ai) (`opencode`)
 * Optional, for local transcription:
@@ -140,11 +144,13 @@ through **Subtitle Studio → Settings…**.
 
 Notable fields:
 
-* `ai.provider` — `codex`, `antigravity`, or `opencode`.
+* `ai.provider` — `codex`, `claude`, `antigravity`, or `opencode`.
 * `ai.executable` — blank means auto-detect (PATH, Homebrew, common install
   dirs, user-local bins).
 * `ai.model` — blank means "let the CLI decide". Model ids are only ever the
-  ones the CLI reports; nothing is hardcoded.
+  ones the CLI reports; nothing is hardcoded. Claude Code has no model listing
+  command, so for that provider the settings dialog keeps "Provider default"
+  and offers a **model id override** field for an exact name.
 * `translation.source_language` / `target_language` / `tone` — language codes
   and one of `natural`, `formal`, `casual`, `literal`, `custom`.
 * `translation.batch_size` (lines per request) and `context_lines`
@@ -173,7 +179,7 @@ Notable fields:
 automation/autoload/subtitle-studio.lua     registers macros at startup
 automation/include/subtitle_studio/
   core/         env shim, JSON, process, fs/paths, config, errors, log, hash
-  providers/    discovery, JSON-RPC, codex, antigravity, opencode, registry, models
+  providers/    discovery, JSON-RPC, codex, claude, antigravity, opencode, registry, models
   translation/  protector, prompt, validator, batching, glossary, memory, checks, engine
   review/       session, drafts, apply (the only document write path)
   transcription/ffmpeg, whisper, models, segmenter, generator

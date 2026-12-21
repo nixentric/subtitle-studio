@@ -69,7 +69,7 @@ function M.list(settings, opts)
     end
   end
 
-  local ok, listing = pcall(adapter.list_models, {
+  local ok, listing, listing_err = pcall(adapter.list_models, {
     executable = executable,
     version = version,
     timeout_ms = opts.timeout_ms or ai.timeout_ms,
@@ -92,13 +92,23 @@ function M.list(settings, opts)
   end
 
   if not listing then
+    -- Keep the adapter's own reason: "discovery failed" on its own tells the
+    -- user nothing (Claude Code, for one, has no listing command at all).
+    local error_object = type(listing_err) == "table" and listing_err or nil
+    if error_object == nil then
+      error_object = base.exec_error(
+        "provider_error",
+        "model discovery failed",
+        { reason = listing_err ~= nil and tostring(listing_err) or nil }
+      )
+    end
     return {
       models = {},
       provider = adapter.id,
       provider_name = adapter.name,
       executable = executable,
       version = version,
-      error = base.exec_error("provider_error", "model discovery failed"),
+      error = error_object,
       default_option = M.default_option(),
     }
   end

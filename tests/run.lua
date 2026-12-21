@@ -55,9 +55,10 @@ local paths = require("subtitle_studio.core.paths")
 -- Every persistent file the plugin writes (settings, caches, drafts) is
 -- isolated inside a throwaway directory, so the suite can never touch a real
 -- Aegisub install and tests stay order-independent.
-local sandbox_root = fs.mkdtemp("subtitle-studio-tests")
+local sandbox_root, sandbox_err = fs.mkdtemp("subtitle-studio-tests")
 if not sandbox_root then
-  io.stderr:write("fatal: cannot create a sandbox directory\n")
+  io.stderr:write("fatal: cannot create a sandbox directory: " .. tostring(sandbox_err) ..
+    " (TMPDIR=" .. tostring(os.getenv("TMPDIR")) .. ")\n")
   os.exit(2)
 end
 paths.set_override({ data_dir = sandbox_root })

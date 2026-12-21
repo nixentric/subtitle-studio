@@ -9,10 +9,11 @@ local log = require("subtitle_studio.core.log")
 
 local M = {}
 
-local ORDER = { "codex", "antigravity", "opencode" }
+local ORDER = { "codex", "claude", "antigravity", "opencode" }
 
 local ADAPTERS = {
   codex = require("subtitle_studio.providers.codex"),
+  claude = require("subtitle_studio.providers.claude"),
   antigravity = require("subtitle_studio.providers.antigravity"),
   opencode = require("subtitle_studio.providers.opencode"),
 }

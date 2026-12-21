@@ -12,10 +12,11 @@ Status: living document. Last updated during the MVP implementation pass.
 | Aegisub Lua runtime | LuaJIT 2.1 + all standard libs (`luaL_openlibs`) | `libaegisub/lua/modules.cpp` in the Aegisub source |
 | Codex CLI | `codex-cli 0.179.0` at `~/.local/bin/codex` | `codex --version` |
 | Antigravity CLI | `1.6.1` at `/opt/homebrew/bin/agy` | `agy --version` |
+| Claude Code CLI | `2.1.326` at `/opt/homebrew/bin/claude`, **signed out** on this machine | `claude --version`, `claude auth status` |
 | OpenCode CLI | `opencode v2.6.6` at `/opt/homebrew/bin/opencode` | `opencode --version` |
 | FFmpeg | 8.1.1 at `/opt/homebrew/bin/ffmpeg` | `ffmpeg -version` |
 | whisper.cpp | **not installed** | `which whisper-cli whisper-cpp` |
-| Test suite | **292 tests, 0 failures** (LuaJIT 2.1) | `luajit tests/run.lua` |
+| Test suite | **309 tests, 0 failures** (LuaJIT 2.1) | `luajit tests/run.lua` |
 | GitHub | `gh` auth + remote `origin` | `git remote -v`, PR opened from the branch |
 
 Because the tests must run without Aegisub, every module that touches the Aegisub
@@ -105,6 +106,30 @@ against `github.com/Aegisub/Aegisub` (`libaegisub/lua/modules.cpp`,
 * Verified JSONL: `{"type":"text","part":{"type":"text","text":"PONG"}}`
   and `{"type":"step_finish","part":{"tokens":{…}}}`.
 
+### Claude Code (`claude 2.1.326`)
+
+* Non-interactive: `claude -p [--output-format text|json|stream-json] [--model <alias|name>] [--effort <level>] [--tools <…>]`.
+* Verified `claude --version` -> `2.1.326 (Claude Code)`.
+* Verified `claude auth status` -> `{"loggedIn":true|false,"authMethod":"oauth"|"none","apiProvider":"firstParty",…}`,
+  exit 1 when signed out (the JSON is still printed, so it is parsed regardless
+  of the exit status). On this machine it reports `loggedIn:false`.
+* **No model listing command exists.** `claude --help` exposes only
+  `--model` (an alias such as `opus`/`sonnet`, or a full name) and
+  `--fallback-model`; `claude models` is treated as a prompt. Subtitle Studio
+  therefore reports `unsupported` for discovery rather than inventing ids.
+* `--tools` is **variadic**: it consumes a following bare word, so the prompt
+  is written to stdin and `--tools ""` is placed after the single-value flags.
+* Verified JSON result envelope (success shape from the CLI, and the observed
+  failure envelope): `{"type":"result","subtype":"success","is_error":false,
+  "result":"…","session_id":"…","usage":{…}}`. Failures set
+  `"is_error":true` and carry the reason in `result`
+  (`Failed to authenticate: OAuth session expired…`) with `terminal_reason`
+  (`api_error`) and exit status 1. `parse_exec` treats `is_error` as a failure,
+  so an auth error can never be applied as subtitle text.
+* The adapter runs `-p --output-format json [--model] [--effort]
+  --tools "" --no-session-persistence`: no tools (no file or shell access), no
+  transcript persistence, and `--dangerously-skip-permissions` is never passed.
+
 ### whisper.cpp (not installed)
 
 `whisper-cli` is absent on this machine, so the transcription contract is
@@ -123,7 +148,7 @@ documented, not observed:
 automation/autoload/subtitle-studio.lua   entry point (path bootstrap + macros)
 automation/include/subtitle_studio/
   core/         env, json, util, process, shell, fs, paths, config, log, errors, hash, clock, sleep
-  providers/    base, registry, discovery, jsonrpc, codex, antigravity, opencode, models
+  providers/    base, registry, discovery, jsonrpc, codex, claude, antigravity, opencode, models
   transcription/ ffmpeg, whisper, models, segmenter, generator
   translation/  protector, prompt, validator, batching, glossary, memory, checks, engine
   review/       session, drafts, apply
@@ -201,6 +226,11 @@ with no timeout (documented limitation).
   is no glossary editor in the settings dialog yet.
 * Provider fallback (`ai.allow_provider_fallback`) is in the settings schema
   but not implemented.
+* Claude Code is signed out on this machine: its version, auth JSON, argv and
+  error envelope were exercised against the real binary, but no successful
+  completion was ever produced. The success path is mock-tested only.
+* Claude Code has no model listing command, so its model dropdown only offers
+  "Provider default"; an exact id must be typed into the override field.
 
 ## 8. Test suite (as of this implementation pass)
 

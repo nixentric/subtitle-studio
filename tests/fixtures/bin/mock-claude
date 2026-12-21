@@ -1,0 +1,66 @@
+#!/bin/sh
+# Mock of `claude` (verified against Claude Code 2.1.326).
+#
+#   MOCK_CLAUDE_AUTH=1|0            auth status / loggedIn flag
+#   MOCK_CLAUDE_RESPONSE_FILE=<p>   raw text used as the result body
+#   MOCK_CLAUDE_ERROR=1             reproduce a failing run ("is_error":true)
+#   MOCK_CLAUDE_EXIT=<code>         force an exit status
+#   MOCK_DELAY=<seconds>
+#
+# Claude Code has no model listing command; the only invocations the adapter
+# makes are `--version`, `auth status` and a `-p` run.
+
+. "$(dirname -- "$0")/_helpers.sh"
+
+case "$1" in
+  --version)
+    printf '2.1.326 (Claude Code)\n'
+    exit 0
+    ;;
+
+  auth)
+    if [ "$2" = "status" ]; then
+      if [ "${MOCK_CLAUDE_AUTH:-1}" = "1" ]; then
+        printf '{"loggedIn":true,"authMethod":"oauth","apiProvider":"firstParty"}\n'
+        exit 0
+      fi
+      printf '{"loggedIn":false,"authMethod":"none","apiProvider":"firstParty"}\n'
+      exit 1
+    fi
+    ;;
+
+  -p|--print)
+    # The prompt arrives on stdin: --tools is variadic and consumes a
+    # trailing positional argument.
+    mock_delay
+    prompt=$(drain_stdin)
+
+    if [ -n "${MOCK_CLAUDE_EXIT}" ]; then
+      exit "${MOCK_CLAUDE_EXIT}"
+    fi
+
+    if [ "${MOCK_CLAUDE_ERROR:-0}" = "1" ]; then
+      printf '{"type":"result","subtype":"success","is_error":true,"terminal_reason":"api_error","result":"Failed to authenticate: OAuth session expired and could not be refreshed","session_id":"mock"}\n'
+      exit 1
+    fi
+
+    if [ -n "${MOCK_CLAUDE_RESPONSE_FILE}" ]; then
+      body=$(json_escape <"$MOCK_CLAUDE_RESPONSE_FILE")
+    else
+      body="PONG"
+    fi
+    printf '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"%s","session_id":"mock","total_cost_usd":0}\n' "$body"
+    exit 0
+    ;;
+
+  --help)
+    # Simplified: the adapter never parses help, but the shape is kept so a
+    # test that prints it can assert on the absence of a models command.
+    printf 'Usage: claude [options] [command] [prompt]\n'
+    printf 'Commands: auth doctor mcp plugin update\n'
+    exit 0
+    ;;
+esac
+
+printf 'mock-claude: unsupported invocation: %s\n' "$*" >&2
+exit 64

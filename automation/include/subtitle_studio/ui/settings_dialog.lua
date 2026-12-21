@@ -42,6 +42,15 @@ local function apply_result(settings, page, result)
     end
   end
 
+  -- A model id typed into the override field wins, but only when it differs
+  -- from what was shown: an untouched field must not undo the dropdown choice.
+  if type(result.model_id) == "string" then
+    local typed = util.trim(result.model_id)
+    if typed ~= (page.maps.model_id_initial or "") then
+      ai.model = typed
+    end
+  end
+
   local effort_label = result.effort
   if type(effort_label) == "string" and page.maps.effort then
     ai.reasoning_effort = page.maps.effort[effort_label] or ""

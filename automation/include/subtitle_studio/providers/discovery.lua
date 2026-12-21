@@ -46,6 +46,7 @@ function M.common_dirs()
     candidates[#candidates + 1] = fs.join(home, ".npm-global", "bin")
     candidates[#candidates + 1] = fs.join(home, ".opencode", "bin")
     candidates[#candidates + 1] = fs.join(home, ".codex", "bin")
+    candidates[#candidates + 1] = fs.join(home, ".claude", "local", "bin")
   end
   return candidates
 end

@@ -215,7 +215,7 @@ describe("ui.layout settings page", function()
       end
     end
     for _, name in ipairs({
-      "provider", "executable", "model", "effort", "source_language",
+      "provider", "executable", "model", "model_id", "effort", "source_language",
       "target_language", "tone", "batch_size", "context_lines",
       "custom_instructions", "cache_enabled", "memory_only_approved",
       "timeout_seconds", "retry_limit", "debug_logging", "ffmpeg", "whisper",

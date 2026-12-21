@@ -116,9 +116,9 @@ end)
 
 describe("providers.registry", function()
   it("lists adapters in display order", function()
-    assert_equal(registry.ids(), { "codex", "antigravity", "opencode" })
+    assert_equal(registry.ids(), { "codex", "claude", "antigravity", "opencode" })
     local all = registry.all()
-    assert_equal(#all, 3)
+    assert_equal(#all, 4)
     assert_equal(all[1].id, "codex")
   end)
 
@@ -153,14 +153,14 @@ describe("providers.registry", function()
 
   it("detects installed providers and their auth state", function()
     local entries = registry.detect_all({ ai = { provider = "", executable = "" } })
-    assert_equal(#entries, 3)
+    assert_equal(#entries, 4)
     local by_id = {}
     for _, entry in ipairs(entries) do
       by_id[entry.id] = entry
     end
     -- The real CLIs are installed on this machine; the test only asserts the
     -- report structure, not availability.
-    for _, id in ipairs({ "codex", "antigravity", "opencode" }) do
+    for _, id in ipairs({ "codex", "claude", "antigravity", "opencode" }) do
       assert_not_nil(by_id[id])
       assert_equal(by_id[id].name ~= nil, true)
       assert_true(by_id[id].found == true or by_id[id].error ~= nil)

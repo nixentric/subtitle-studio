@@ -302,6 +302,123 @@ describe("providers.antigravity", function()
   end)
 end)
 
+describe("providers.claude", function()
+  local claude = registry.get("claude")
+
+  it("reads the CLI version", function()
+    local info = claude.version({ executable = mock("mock-claude") })
+    assert_equal(info.version, "2.1.326")
+  end)
+
+  it("detects a signed-in account", function()
+    local status = claude.auth_status({ executable = mock("mock-claude") })
+    assert_true(status.authenticated)
+    assert_contains(status.detail, "oauth")
+  end)
+
+  it("detects a signed-out account from a non-zero exit", function()
+    local script, dir = env_script("mock-claude", { MOCK_CLAUDE_AUTH = "0" })
+    local status = claude.auth_status({ executable = script })
+    assert_false(status.authenticated)
+    assert_contains(status.hint, "claude auth login")
+    fs.remove(dir)
+  end)
+
+  it("reports that model discovery is unsupported instead of inventing ids", function()
+    local listing, err = claude.list_models({ executable = mock("mock-claude") })
+    assert_nil(listing)
+    assert_equal(err.code, "unsupported")
+    assert_contains(err.detail.hint, "Provider default")
+  end)
+
+  it("sends the prompt on stdin because --tools is variadic", function()
+    local spec = claude.build_exec({ executable = "/bin/claude" }, {
+      prompt = "hello; rm -rf /",
+      model = "claude-sonnet-5",
+      effort = "high",
+    })
+    assert_equal(spec.stdin, "hello; rm -rf /")
+    for _, arg in ipairs(spec.argv) do
+      assert_not_equal(arg, "hello; rm -rf /")
+    end
+    local joined = table.concat(spec.argv, " ")
+    assert_contains(joined, "-p")
+    assert_contains(joined, "--output-format json")
+    assert_contains(joined, "--model claude-sonnet-5")
+    assert_contains(joined, "--effort high")
+    assert_contains(joined, "--no-session-persistence")
+    assert_not_contains(joined, "--dangerously-skip-permissions")
+    -- `--tools` must be followed by the empty string, never by a prompt.
+    local tools_index
+    for index, arg in ipairs(spec.argv) do
+      if arg == "--tools" then
+        tools_index = index
+      end
+    end
+    assert_not_nil(tools_index)
+    assert_equal(spec.argv[tools_index + 1], "")
+  end)
+
+  it("omits flags the CLI does not accept", function()
+    local spec = claude.build_exec({ executable = "/bin/claude" }, { prompt = "p", effort = "extreme" })
+    local joined = table.concat(spec.argv, " ")
+    assert_not_contains(joined, "--effort")
+    assert_not_contains(joined, "--model")
+  end)
+
+  it("parses the JSON result envelope", function()
+    local parsed, err = claude.parse_exec({}, {}, {
+      ok = true,
+      exit_code = 0,
+      stdout = '{"type":"result","subtype":"success","is_error":false,"result":"PONG","session_id":"s1"}',
+      stderr = "",
+    })
+    assert_nil(err)
+    assert_equal(parsed.text, "PONG")
+    assert_equal(parsed.session_id, "s1")
+  end)
+
+  it("surfaces an error envelope with its reason", function()
+    local parsed, err = claude.parse_exec({}, {}, {
+      ok = false,
+      exit_code = 1,
+      stdout = '{"type":"result","is_error":true,"terminal_reason":"api_error","result":"Failed to authenticate: OAuth session expired"}',
+      stderr = "",
+    })
+    assert_nil(parsed)
+    assert_equal(err.code, "provider_error")
+    assert_contains(err.detail.reason, "Failed to authenticate")
+    assert_equal(err.detail.terminal_reason, "api_error")
+  end)
+
+  it("reports an empty result", function()
+    local parsed, err = claude.parse_exec({}, {}, {
+      ok = true,
+      exit_code = 0,
+      stdout = '{"type":"result","is_error":false,"result":""}',
+      stderr = "",
+    })
+    assert_nil(parsed)
+    assert_equal(err.code, "provider_error")
+  end)
+
+  it("falls back to plain text only for a successful run", function()
+    local parsed = claude.parse_exec({}, {}, { ok = true, exit_code = 0, stdout = "plain\n", stderr = "" })
+    assert_equal(parsed.text, "plain")
+
+    local failed, err = claude.parse_exec({}, {}, { ok = false, exit_code = 1, stdout = "boom", stderr = "" })
+    assert_nil(failed)
+    assert_equal(err.code, "parse_error")
+  end)
+
+  it("reports timeouts and cancellation", function()
+    local _, timeout_err = claude.parse_exec({}, {}, { timed_out = true, ok = false })
+    assert_equal(timeout_err.code, "timeout")
+    local _, cancel_err = claude.parse_exec({}, {}, { cancelled = true, ok = false })
+    assert_equal(cancel_err.code, "cancelled")
+  end)
+end)
+
 describe("providers.opencode", function()
   local opencode = registry.get("opencode")
 
@@ -437,6 +554,17 @@ describe("providers.models discovery facade", function()
     assert_equal(result.error.code, "not_found")
     assert_equal(result.default_option.id, "")
     assert_contains(result.default_option.description, "provider")
+  end)
+
+  it("passes the adapter's discovery error through", function()
+    models.clear()
+    local settings = { ai = { provider = "claude", executable = mock("mock-claude") } }
+    local result = models.list(settings, { refresh = true })
+    assert_equal(#result.models, 0)
+    assert_not_nil(result.error)
+    assert_equal(result.error.code, "unsupported")
+    assert_contains(result.error.message, "no model listing")
+    assert_not_nil(result.error.detail and result.error.detail.hint)
   end)
 
   it("builds dropdown items with a provider-default entry", function()

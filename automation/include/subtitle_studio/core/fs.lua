@@ -182,7 +182,9 @@ function M.mkdir_p(path)
     return nil, "cannot create directory " .. path
   end
   local status = os.execute("mkdir -p " .. shell_quote(path))
-  if status == 0 then
+  -- os.execute returns a number under Lua 5.1 semantics and
+  -- true/nil + "exit" + code under LUA52COMPAT builds.
+  if status == 0 or status == true then
     return true
   end
   return nil, "cannot create directory " .. path
@@ -278,8 +280,17 @@ end
 
 --- Create a unique temporary directory.
 function M.mkdtemp(prefix)
-  local base = os.getenv("TMPDIR") or "/tmp"
+  -- CI images sometimes export an empty TMPDIR; an empty base would resolve
+  -- to the filesystem root ("/subtitle-studio-tests-…"), which is not
+  -- writable and used to make the whole suite abort before the first test.
+  local base = os.getenv("TMPDIR")
+  if base == nil or base == "" then
+    base = "/tmp"
+  end
   base = base:gsub("/+$", "")
+  if base == "" then
+    base = "/"
+  end
   math.randomseed(math.floor(os.time() % 100000) + (os.clock() * 1000) % 1000)
   for _ = 1, 50 do
     local candidate = string.format("%s/%s-%d-%06d", base, prefix or "subtitle-studio", os.time(), math.random(0, 999999))

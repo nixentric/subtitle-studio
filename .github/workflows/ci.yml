@@ -36,8 +36,7 @@ jobs:
 
       - name: Lint the shell scripts
         run: |
-          shellcheck installers/*.sh
-          shellcheck tests/fixtures/bin/_helpers.sh tests/fixtures/bin/mock-whisper tests/fixtures/bin/mock-ffmpeg
+          shellcheck installers/*.sh tests/fixtures/bin/_helpers.sh tests/fixtures/bin/mock-*
 
       - name: Packaging sanity
         run: |
@@ -46,6 +45,10 @@ jobs:
           test -d automation/include/subtitle_studio
           test -x installers/install-macos.sh
           test -x installers/uninstall-macos.sh
+          test -x tests/fixtures/bin/mock-codex
+          test -x tests/fixtures/bin/mock-claude
+          test -x tests/fixtures/bin/mock-agy
+          test -x tests/fixtures/bin/mock-opencode
           test -x tests/fixtures/bin/mock-whisper
           test -x tests/fixtures/bin/mock-ffmpeg
           grep -q 'subtitle_studio.app' automation/autoload/subtitle-studio.lua

@@ -210,11 +210,17 @@ function M.settings_page(settings, context)
 
   controls[#controls + 1] = { class = "label", label = "Model (Provider default = let the CLI decide)" }
   local discovery = context.discovery
+  -- The label must match `models.dropdown_items`, which names the first entry
+  -- after the provider ("Codex CLI default"). An empty string means "let the
+  -- CLI decide" and is what the engine sends when no model is configured.
   local items = { "Provider default" }
   local model_lookup = { ["Provider default"] = "" }
   local model_selected = "Provider default"
   if discovery and type(discovery.models) == "table" and #discovery.models > 0 then
     items, model_lookup = models.dropdown_items(discovery)
+    -- With a list, the first entry is the provider default (its id is ""), so
+    -- the selected label is simply the first item, not the literal above.
+    model_selected = items[1]
     local current = config.get(settings, "ai.model", "")
     if current ~= "" then
       for label, model in pairs(model_lookup) do
@@ -231,6 +237,22 @@ function M.settings_page(settings, context)
     name = "model",
     items = items,
     value = model_selected,
+  }
+
+  -- Some CLIs (Claude Code) have no model listing command, and every CLI has
+  -- ids that never show up in a list. The override is prefilled with the
+  -- configured id when there is nothing to pick from, and only replaces the
+  -- dropdown selection when the user actually edits it.
+  local override_value = ""
+  if #items <= 1 then
+    override_value = config.get(settings, "ai.model", "")
+  end
+  maps.model_id_initial = override_value
+  controls[#controls + 1] = { class = "label", label = "Model id override (blank = use the list above)" }
+  controls[#controls + 1] = {
+    class = "edit",
+    name = "model_id",
+    value = override_value,
   }
 
   controls[#controls + 1] = { class = "label", label = "Reasoning effort (Provider default = model default)" }
