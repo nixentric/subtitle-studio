@@ -28,6 +28,30 @@ local function shell_quote(s)
   return "'" .. tostring(s):gsub("'", "'\\''") .. "'"
 end
 
+--- Exit code from `os.execute`, across Lua 5.1 and Lua 5.2+ semantics.
+-- Lua 5.1 / stock LuaJIT return the raw wait status (numbers), while PUC
+-- 5.2+ and LuaJIT built with LUA52COMPAT return `true` / `nil, "exit", code`.
+-- Ubuntu's LuaJIT package is built with LUA52COMPAT, so `status == 0` was
+-- false on success there and every shell-probed path looked missing.
+local function exit_code(status, reason, code)
+  if status == true then
+    return 0
+  end
+  if status == false or status == nil then
+    if reason == "exit" then
+      return code or 1
+    end
+    return 1
+  end
+  if type(status) == "number" then
+    if status >= 256 then
+      return math.floor(status / 256)
+    end
+    return status
+  end
+  return 1
+end
+
 --- Join path segments with the platform separator.
 function M.join(...)
   local parts = { ... }
@@ -108,7 +132,7 @@ function M.type_of(path)
   end
   if M.is_windows then
     local status = os.execute('if exist ' .. shell_quote(path) .. "\\* (exit 2) else (if exist " .. shell_quote(path) .. " (exit 1) else (exit 0))")
-    local code = (type(status) == "number" and status >= 256) and math.floor(status / 256) or 0
+    local code = exit_code(status)
     if code == 2 then
       return "directory"
     elseif code == 1 then
@@ -116,12 +140,10 @@ function M.type_of(path)
     end
     return nil
   end
-  local status = os.execute("test -d " .. shell_quote(path))
-  if status == 0 then
+  if exit_code(os.execute("test -d " .. shell_quote(path))) == 0 then
     return "directory"
   end
-  status = os.execute("test -e " .. shell_quote(path))
-  if status == 0 then
+  if exit_code(os.execute("test -e " .. shell_quote(path))) == 0 then
     return "file"
   end
   return nil
@@ -199,10 +221,7 @@ function M.mkdir_p(path)
     end
     return nil, "cannot create directory " .. path
   end
-  local status = os.execute("mkdir -p " .. shell_quote(path))
-  -- os.execute returns a number under Lua 5.1 semantics and
-  -- true/nil + "exit" + code under LUA52COMPAT builds.
-  if status == 0 or status == true then
+  if exit_code(os.execute("mkdir -p " .. shell_quote(path))) == 0 then
     return true
   end
   return nil, "cannot create directory " .. path
@@ -271,8 +290,7 @@ function M.remove(path)
   if ok then
     return true
   end
-  local status = os.execute("rm -rf " .. shell_quote(path))
-  if status == 0 then
+  if exit_code(os.execute("rm -rf " .. shell_quote(path))) == 0 then
     return true
   end
   return nil, "cannot remove " .. path

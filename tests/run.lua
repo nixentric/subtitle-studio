@@ -65,12 +65,12 @@ paths.set_override({ data_dir = sandbox_root })
 _G.SUBTITLE_STUDIO_SANDBOX = sandbox_root
 
 local spec_dir = tests_dir .. "/spec"
-local entries = fs.list_dir(spec_dir)
+local entries, list_err = fs.list_dir(spec_dir)
 if not entries then
   io.stderr:write(string.format(
-    "fatal: cannot read %s (tests_dir=%s root=%s has_lfs=%s cwd=%s test_d=%s)\n",
-    spec_dir, tests_dir, root, tostring(fs.has_lfs),
-    tostring(os.getenv("PWD")), tostring(os.execute("test -d " .. spec_dir))
+    "fatal: cannot read %s: %s (tests_dir=%s root=%s host=%s has_lfs=%s cwd=%s)\n",
+    spec_dir, tostring(list_err), tests_dir, root,
+    tostring(_VERSION), tostring(fs.has_lfs), tostring(os.getenv("PWD"))
   ))
   os.exit(2)
 end

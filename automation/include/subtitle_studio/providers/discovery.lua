@@ -9,6 +9,7 @@
 -- finally honours a user-configured absolute path.
 
 local fs = require("subtitle_studio.core.fs")
+local shell = require("subtitle_studio.core.shell")
 local log = require("subtitle_studio.core.log")
 
 local M = {}
@@ -79,7 +80,8 @@ function M.is_executable(path)
     return true
   end
   local quoted = "'" .. path:gsub("'", "'\\''") .. "'"
-  return os.execute("test -x " .. quoted) == 0
+  -- `shell.ok` handles both Lua 5.1 wait statuses and Lua 5.2+ booleans.
+  return shell.ok(os.execute("test -x " .. quoted))
 end
 
 --- Find an executable by name.

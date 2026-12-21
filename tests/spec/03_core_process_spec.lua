@@ -236,3 +236,66 @@ describe("core.fs", function()
     fs.remove(b)
   end)
 end)
+
+-- Ubuntu's LuaJIT is built with LUA52COMPAT, so `os.execute` returns
+-- `true, "exit", 0` instead of a POSIX wait status, and the `luajit` package
+-- ships no LuaFileSystem at all. Comparing the result to 0 made every
+-- directory look missing there and the whole suite aborted with
+-- "cannot read tests/spec". Reproduce both conditions on any host.
+describe("core.fs on a Lua 5.2-compatible runtime without lfs", function()
+  local function with_emulated_runtime(body)
+    local real_execute = os.execute
+    local saved_fs = package.loaded["subtitle_studio.core.fs"]
+    local saved_lfs = package.preload["lfs"]
+    local saved_aegisub_lfs = package.preload["aegisub.lfs"]
+
+    package.loaded["subtitle_studio.core.fs"] = nil
+    package.preload["lfs"] = function()
+      error("no LuaFileSystem on this image")
+    end
+    package.preload["aegisub.lfs"] = function()
+      error("not running under Aegisub")
+    end
+    os.execute = function(command)
+      if command == nil then
+        return real_execute()
+      end
+      local status, reason, code = real_execute(command)
+      if type(status) == "number" then
+        local exit = status >= 256 and math.floor(status / 256) or status
+        if exit == 0 then
+          return true, "exit", 0
+        end
+        return nil, "exit", exit
+      end
+      return status, reason, code
+    end
+
+    local ok, result = pcall(body)
+
+    os.execute = real_execute
+    package.loaded["subtitle_studio.core.fs"] = saved_fs
+    package.preload["lfs"] = saved_lfs
+    package.preload["aegisub.lfs"] = saved_aegisub_lfs
+    return ok, result
+  end
+
+  it("detects and lists a directory through shell probes", function()
+    local ok, result = with_emulated_runtime(function()
+      local fresh = require("subtitle_studio.core.fs")
+      assert_false(fresh.has_lfs)
+      local dir = fresh.mkdtemp("ss-no-lfs")
+      assert_not_nil(dir)
+      assert_equal(fresh.type_of(dir), "directory")
+      assert_true(fresh.is_dir(dir))
+      assert_true(fresh.write_atomic(fresh.join(dir, "a.txt"), "a"))
+      assert_true(fresh.is_file(fresh.join(dir, "a.txt")))
+      local entries = fresh.list_dir(dir)
+      assert_not_nil(entries)
+      assert_equal(#entries, 1)
+      assert_true(fresh.remove(dir))
+      assert_nil(fresh.type_of(dir))
+    end)
+    assert_true(ok, tostring(result))
+  end)
+end)

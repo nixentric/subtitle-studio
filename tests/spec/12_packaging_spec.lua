@@ -3,6 +3,7 @@
 -- model identifiers.
 
 local fs = require("subtitle_studio.core.fs")
+local shell = require("subtitle_studio.core.shell")
 
 local ROOT = _G.SUBTITLE_STUDIO_ROOT or "."
 
@@ -32,7 +33,7 @@ local function is_executable(path)
     return fs.exists(path)
   end
   local quoted = "'" .. path:gsub("'", "'\\''") .. "'"
-  return os.execute("test -x " .. quoted) == 0
+  return shell.ok(os.execute("test -x " .. quoted))
 end
 
 describe("packaging", function()
