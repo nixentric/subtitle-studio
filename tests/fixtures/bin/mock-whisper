@@ -10,6 +10,7 @@
 #   MOCK_WHISPER_REQUIRE_MODEL=1    fail when -m points at a missing file
 #   MOCK_DELAY=<seconds>            artificial latency
 
+# shellcheck source=_helpers.sh
 . "$(dirname -- "$0")/_helpers.sh"
 
 model=""

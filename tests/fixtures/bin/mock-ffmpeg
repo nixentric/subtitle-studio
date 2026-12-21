@@ -9,6 +9,7 @@
 #   MOCK_FFMPEG_WRITE_OUTPUT=1   create the output file (default 1)
 #   MOCK_DELAY=<seconds>         artificial latency
 
+# shellcheck source=_helpers.sh
 . "$(dirname -- "$0")/_helpers.sh"
 
 if [ "$1" = "-version" ] || [ "$1" = "--version" ]; then

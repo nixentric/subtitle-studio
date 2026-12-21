@@ -5,7 +5,7 @@
 # docs/implementation-roadmap.md) so the adapters are exercised exactly as
 # they would be in production, without network access or credentials.
 
-FIXTURE_ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+FIXTURE_ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 
 fixture() {
   printf '%s/json/%s' "$FIXTURE_ROOT" "$1"

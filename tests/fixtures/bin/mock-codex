@@ -11,6 +11,7 @@
 #   MOCK_CODEX_RESPONSE_FILE=<path>         response body for exec (raw JSON)
 #   MOCK_DELAY=<seconds>                    artificial latency
 
+# shellcheck source=_helpers.sh
 . "$(dirname -- "$0")/_helpers.sh"
 
 case "$1" in

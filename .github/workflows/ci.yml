@@ -36,7 +36,7 @@ jobs:
 
       - name: Lint the shell scripts
         run: |
-          shellcheck installers/*.sh tests/fixtures/bin/_helpers.sh tests/fixtures/bin/mock-*
+          shellcheck -x -P SCRIPTDIR installers/*.sh tests/fixtures/bin/_helpers.sh tests/fixtures/bin/mock-*
 
       - name: Packaging sanity
         run: |

@@ -10,6 +10,7 @@
 # Claude Code has no model listing command; the only invocations the adapter
 # makes are `--version`, `auth status` and a `-p` run.
 
+# shellcheck source=_helpers.sh
 . "$(dirname -- "$0")/_helpers.sh"
 
 case "$1" in
@@ -33,7 +34,7 @@ case "$1" in
     # The prompt arrives on stdin: --tools is variadic and consumes a
     # trailing positional argument.
     mock_delay
-    prompt=$(drain_stdin)
+    drain_stdin
 
     if [ -n "${MOCK_CLAUDE_EXIT}" ]; then
       exit "${MOCK_CLAUDE_EXIT}"

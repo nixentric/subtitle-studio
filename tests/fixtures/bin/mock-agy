@@ -8,6 +8,7 @@
 #   MOCK_AGY_EXIT=<code>            force an exit code
 #   MOCK_DELAY=<seconds>
 
+# shellcheck source=_helpers.sh
 . "$(dirname -- "$0")/_helpers.sh"
 
 case "$1" in

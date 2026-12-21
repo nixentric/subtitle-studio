@@ -14,7 +14,6 @@
 
 set -eu
 
-SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 DRY_RUN=0
 PURGE=0
 for argument in "$@"; do
