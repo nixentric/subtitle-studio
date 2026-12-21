@@ -237,9 +237,9 @@ describe("core.fs", function()
   end)
 end)
 
--- Ubuntu's LuaJIT is built with LUA52COMPAT, so `os.execute` returns
--- `true, "exit", 0` instead of a POSIX wait status, and the `luajit` package
--- ships no LuaFileSystem at all. Comparing the result to 0 made every
+-- The luajit GitHub's runner installs (2.1.1761786044) returns
+-- `true, "exit", 0` from `os.execute` instead of a POSIX wait status, and the
+-- package ships no LuaFileSystem at all. Comparing the result to 0 made every
 -- directory look missing there and the whole suite aborted with
 -- "cannot read tests/spec". Reproduce both conditions on any host.
 describe("core.fs on a Lua 5.2-compatible runtime without lfs", function()

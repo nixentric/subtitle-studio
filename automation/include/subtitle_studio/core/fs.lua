@@ -29,10 +29,11 @@ local function shell_quote(s)
 end
 
 --- Exit code from `os.execute`, across Lua 5.1 and Lua 5.2+ semantics.
--- Lua 5.1 / stock LuaJIT return the raw wait status (numbers), while PUC
--- 5.2+ and LuaJIT built with LUA52COMPAT return `true` / `nil, "exit", code`.
--- Ubuntu's LuaJIT package is built with LUA52COMPAT, so `status == 0` was
--- false on success there and every shell-probed path looked missing.
+-- Lua 5.1 / most LuaJIT builds return the raw wait status (a number), while
+-- PUC 5.2+ and LuaJIT built with LUA52COMPAT return `true` / `nil, "exit",
+-- code`; GitHub's runner luajit (2.1.1761786044) is one of the latter. A bare
+-- `status == 0` was therefore false on success there, and every shell-probed
+-- path looked missing.
 local function exit_code(status, reason, code)
   if status == true then
     return 0

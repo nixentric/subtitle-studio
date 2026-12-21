@@ -61,12 +61,14 @@ against `github.com/Aegisub/Aegisub` (`libaegisub/lua/modules.cpp`,
 * **No JSON module is shipped.** Subtitle Studio therefore ships its own
   strict pure-Lua JSON codec (`core/json.lua`), which is also what makes the
   translation cache/drafts portable.
-* **`os.execute` has two conventions.** Ubuntu's `luajit` package is built
-  with `LUA52COMPAT`, so it returns `true` / `nil, "exit", code` while stock
-  LuaJIT and Aegisub return a POSIX wait status. `core/fs.lua` normalises both
-  through one `exit_code` helper and the same image ships no LuaFileSystem,
+* **`os.execute` has two conventions.** Most LuaJIT builds (and Aegisub)
+  return a POSIX wait status, while PUC 5.2+ and LUA52COMPAT builds return
+  `true` / `nil, "exit", code`; `luajit` 2.1.1761786044 from GitHub's runner
+  image is one of the latter. `core/fs.lua` normalises both through one
+  `exit_code` helper. Ubuntu ships no LuaFileSystem with `luajit` at all
+  (verified in a clean `ubuntu:24.04`: `require "lfs"` fails, 310 tests pass),
   so `core.fs` must work from shell probes alone. A dedicated spec emulates
-  that runtime; it is what CI executes.
+  the boolean-status, no-lfs runtime on any host.
 
 ## 3. Verified CLI contracts
 
