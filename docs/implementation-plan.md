@@ -239,12 +239,13 @@ with no timeout (documented limitation).
 
 ## 7. Known limitations (carried into README)
 
-* **Only the dialogs were opened inside a real Aegisub build in the earlier
-  pass.** Aegisub 3.4.2 at `/Applications/Aegisub.app` renders both the
-  settings form (three pages: AI / Translation / Advanced) and the review grid
-  correctly; macro registration, progress and undo points have not been driven
-  in the host (see §7.1 for exactly what was seen, and §7.2 for the filesystem
-  fix verified since).
+* **Dialogs, menu registration and settings paging were verified inside a real
+  Aegisub build; a full translation run was not.** Aegisub 3.4.2 at
+  `/Applications/Aegisub.app` renders the settings form (three pages: AI /
+  Translation / Advanced), the review grid, and a `Subtitle Studio` automation
+  menu containing only the four remaining text-only macros (see §7.1–§7.3).
+  Still not driven in the host: a full provider translation, progress
+  reporting and undo points.
 * **Settings saving and draft listing now work inside Aegisub** (fixed in
   `core/fs.lua`, see §7.2). Before the fix, saving failed with
   `could not save settings: cannot create directory …/automation/subtitle-studio:
@@ -339,6 +340,25 @@ idempotent fallback, and lists through `lfs.dir` without an existence probe.
 `settings.json`, `Review Translation Drafts…` lists and opens a saved draft,
 and `Save Draft` rewrites it after an edit. Still not run in the host: a full
 provider translation and *Apply Approved* (undo point and document write).
+
+### 7.3 Post-removal check in Aegisub 3.4.2
+
+After the automatic-generation code was removed, the branch was installed with
+`./installers/install-macos.sh` and Aegisub 3.4.2 was launched fresh. Verified:
+
+* `diff -r` shows the installed `automation/include/subtitle_studio` tree and
+  `automation/autoload/subtitle-studio.lua` are identical to the branch.
+* Automation → Subtitle Studio lists exactly `AI Translate…`,
+  `Proofread Selected Lines…`, `Review Translation Drafts…` and `Settings…`;
+  no generation entry remains.
+* `Settings…` opens on page 1 of 3 (AI provider) and pages to page 2 of 3
+  (Translation) and page 3 of 3 (Advanced) with `< Previous` / `Next >`; all
+  six buttons (`< Previous`, `Next >`, `Refresh Models`, `Test Connection`,
+  `OK`, `Cancel`) are present on every page. Screenshots:
+  `settings-page1.png`, `settings-page2.png`, `settings-page3.png`.
+* Aegisub's log for that run contains 0 script errors (no `attempt to`,
+  `stack traceback`, or load failures).
+* Test suite: `luajit tests/run.lua` → 300 passed, 0 failed.
 
 ## 8. Test suite (as of this implementation pass)
 
