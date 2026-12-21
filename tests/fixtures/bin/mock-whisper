@@ -1,0 +1,86 @@
+#!/bin/sh
+# Mock of the whisper.cpp CLI (`whisper-cli` / `main`).
+#
+# whisper.cpp is NOT installed on the development machine, so this mock
+# reproduces the documented `-oj/-of` output contract: a JSON document next to
+# the `-of` prefix containing `transcription[].offsets` and `.text`.
+#
+#   MOCK_WHISPER_MODE=ok|crash|no-json|garbage|empty
+#   MOCK_WHISPER_JSON_FILE=<path>   transcript fixture (default: whisper-output.json)
+#   MOCK_WHISPER_REQUIRE_MODEL=1    fail when -m points at a missing file
+#   MOCK_DELAY=<seconds>            artificial latency
+
+. "$(dirname -- "$0")/_helpers.sh"
+
+model=""
+input=""
+language=""
+prefix=""
+json_out=0
+threads=""
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -m | --model)
+      model="$2"
+      shift 2
+      ;;
+    -f | --file)
+      input="$2"
+      shift 2
+      ;;
+    -l | --language)
+      language="$2"
+      shift 2
+      ;;
+    -of | --output-file)
+      prefix="$2"
+      shift 2
+      ;;
+    -oj | --output-json | -ojf | --output-json-full)
+      json_out=1
+      shift
+      ;;
+    -t | --threads)
+      threads="$2"
+      shift 2
+      ;;
+    *)
+      shift
+      ;;
+  esac
+done
+
+if [ "${MOCK_WHISPER_REQUIRE_MODEL:-0}" = "1" ]; then
+  if [ ! -f "$model" ]; then
+    printf 'whisper-cli: failed to load model from %s\n' "$model" >&2
+    exit 2
+  fi
+fi
+
+mock_delay
+
+case "${MOCK_WHISPER_MODE:-ok}" in
+  crash)
+    printf 'whisper-cli: GGML_ASSERT failed\n' >&2
+    exit 3
+    ;;
+  no-json)
+    exit 0
+    ;;
+esac
+
+if [ -n "$prefix" ] && [ "$json_out" = "1" ]; then
+  if [ "${MOCK_WHISPER_MODE:-ok}" = "garbage" ]; then
+    printf 'this is not a transcript\n' >"$prefix.json"
+  else
+    source_file="${MOCK_WHISPER_JSON_FILE:-$(fixture whisper-output.json)}"
+    cp "$source_file" "$prefix.json"
+  fi
+fi
+
+# Real whisper.cpp also prints segment lines to stderr/stdout; the plugin never
+# parses that, so printing a little keeps the contract honest.
+printf '[00:00:00.000 --> 00:00:01.000] mock transcript\n'
+printf 'input=%s language=%s threads=%s\n' "$input" "$language" "$threads" >&2
+exit 0

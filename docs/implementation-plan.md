@@ -15,6 +15,7 @@ Status: living document. Last updated during the MVP implementation pass.
 | OpenCode CLI | `opencode v2.6.6` at `/opt/homebrew/bin/opencode` | `opencode --version` |
 | FFmpeg | 8.1.1 at `/opt/homebrew/bin/ffmpeg` | `ffmpeg -version` |
 | whisper.cpp | **not installed** | `which whisper-cli whisper-cpp` |
+| Test suite | **292 tests, 0 failures** (LuaJIT 2.1) | `luajit tests/run.lua` |
 | GitHub | `gh` auth + remote `origin` | `git remote -v`, PR opened from the branch |
 
 Because the tests must run without Aegisub, every module that touches the Aegisub
@@ -98,23 +99,38 @@ against `github.com/Aegisub/Aegisub` (`libaegisub/lua/modules.cpp`,
 * Flags: `--model/-m`, `--format`, `--archived`, `--auto`, `--session`.
 * Auth: `opencode auth list` → `<Provider>  <Name>  stored`.
 * Models: `opencode models` → one `provider/model` (optionally `#variant`) per line.
+* The `--model` variant separator is **`#`** (verified in `opencode run --help`);
+  `:` belongs to real model ids (`routerhook/deepseek/deepseek-v4.1-flash:fast`),
+  so it cannot be used as a separator.
 * Verified JSONL: `{"type":"text","part":{"type":"text","text":"PONG"}}`
   and `{"type":"step_finish","part":{"tokens":{…}}}`.
+
+### whisper.cpp (not installed)
+
+`whisper-cli` is absent on this machine, so the transcription contract is
+documented, not observed:
+
+* `-m FILE`, `-f FILE`, `-l LANG`, `-oj` (write JSON), `-of PREFIX`, `-t N`.
+* The JSON document is expected at `<prefix>.json` with
+  `transcription[].text` and `transcription[].offsets`/`timestamps`.
+* Everything downstream of that shape (segment normalisation, splitting,
+  merging, clamping, insertion) is unit tested; the CLI itself is exercised
+  only through `tests/fixtures/bin/mock-whisper`.
 
 ## 4. Architecture
 
 ```
 automation/autoload/subtitle-studio.lua   entry point (path bootstrap + macros)
 automation/include/subtitle_studio/
-  core/         env, json, process, shell, fs, paths, config, log, errors, hash, sleep
-  providers/    base, registry, discovery, jsonrpc, codex, antigravity, opencode
+  core/         env, json, util, process, shell, fs, paths, config, log, errors, hash, clock, sleep
+  providers/    base, registry, discovery, jsonrpc, codex, antigravity, opencode, models
   transcription/ ffmpeg, whisper, models, segmenter, generator
   translation/  protector, prompt, validator, batching, glossary, memory, checks, engine
   review/       session, drafts, apply
-  storage/      settings, cache
-  ui/           layout, text, progress, review_dialog, settings_dialog
-  app.lua       macro orchestration (generate/translate/review/settings)
-tests/          framework.lua, run.lua, spec/*, fixtures/bin/*
+  storage/      settings, json_store, model_cache
+  ui/           layout, review_dialog, settings_dialog
+  app.lua       macro orchestration (generate/translate/review/proofread/settings)
+tests/          framework.lua, run.lua, spec/*, fixtures/bin/*, fixtures/json/*
 installers/     install-macos.sh, uninstall-macos.sh
 ```
 
@@ -160,12 +176,71 @@ with no timeout (documented limitation).
 
 ## 7. Known limitations (carried into README)
 
+* Nothing is verified inside a real Aegisub build on this machine (Aegisub is
+  not installed, so no macro, dialog, progress or undo point has run in the
+  host). That boundary is stated explicitly in the README status table.
+* whisper.cpp is not installed; the transcription CLI contract is documented
+  and mock-tested, never verified against a real binary.
+* The media picker (`aegisub.dialog.open`) and the typed-path fallback have
+  not been exercised in Aegisub.
+* No Whisper model download. The plugin lists local `ggml-*.bin` files only.
+* No glossary editor UI: glossary entries are read from `settings.json`.
+* Provider fallback (`ai.allow_provider_fallback`) is not implemented.
+* Windows process control is degraded (see §6).
 * Aegisub has no grid/table control: the review screen is a paginated native
   grid built from labels and edit boxes, not a real spreadsheet widget.
 * Cancellation during AI inference is best-effort (SIGTERM + SIGKILL to the
   child); a provider that ignores SIGTERM can linger briefly.
-* Windows process control is degraded (see §6).
 * Model discovery depends on the provider's own CLI; when it fails we surface
   the error and offer the provider default, never a guessed model id.
-* Nothing is verified inside a real Aegisub build on this machine — that
-  boundary is stated explicitly in the README status table.
+* whisper.cpp is not installed; its CLI contract is documented and mock-tested
+  but has never run against the real binary.
+* Whisper models are only listed, never downloaded. A user must place a
+  `ggml-*.bin` file in the configured directory.
+* Glossary entries are supported by the engine, prompt and checks, but there
+  is no glossary editor in the settings dialog yet.
+* Provider fallback (`ai.allow_provider_fallback`) is in the settings schema
+  but not implemented.
+
+## 8. Test suite (as of this implementation pass)
+
+* Runner: `luajit tests/run.lua` (LuaJIT 2.1). Optional substring filter:
+  `luajit tests/run.lua review`.
+* All persistent plugin state is redirected to a `fs.mkdtemp` sandbox, so the
+  suite never touches a real Aegisub installation.
+* Provider, whisper and FFmpeg interactions go through mock executables in
+  `tests/fixtures/bin/`:
+  * `mock-codex` — auth, exec JSONL, last-message file, app-server JSON-RPC
+    (including the stdin-stays-open handshake).
+  * `mock-agy` — `--version`, `--print=`, model listing.
+  * `mock-opencode` — `--version`, `run --format json`, model listing.
+  * `mock-whisper` — documented `-oj`/`-of` JSON contract.
+  * `mock-ffmpeg` — `-version` and extraction to the final argv element.
+* Specs cover: syntax/requires of every module, JSON, UTF-8 utilities,
+  subprocess execution/timeouts/cancellation, provider adapters and discovery,
+  translation protection/validation/batching/memory/engine, review
+  session/drafts/apply/dialog, quality checks, UI layouts, transcription
+  parsing/models/segmenting/generator, macro registration, packaging.
+
+## 9. Installer verification
+
+* `installers/install-macos.sh` detects the Aegisub user directory
+  (`SUBTITLE_STUDIO_AEGISUB_HOME`, `~/Library/Application Support/Aegisub`,
+  then `~/.aegisub`), copies the autoload file and the `subtitle_studio`
+  include tree, and refuses any target inside an `.app` bundle.
+* `installers/uninstall-macos.sh` removes only those two paths; `--purge`
+  deletes plugin data as well.
+* Verified in CI and manually: `--dry-run` writes nothing, a real install and
+  uninstall round trip succeeds against a temporary directory, and an
+  `/Applications/Aegisub.app/...` target is rejected.
+* Aegisub itself is not installed here, so "restart Aegisub and the menu
+  appears" is not verified.
+
+## 10. Whisper contract status (unverified against a real binary)
+
+`whisper-cli` is not installed. `transcription/whisper.lua` implements the
+documented whisper.cpp CLI: `-m MODEL`, `-f WAV`, `-l LANG`, `-oj`, `-of PREFIX`
+(JSON is written to `PREFIX.json` with `transcription[].offsets`/`.text`). The
+plugin treats the JSON file as the only output source and never parses console
+text. This is mock-tested end-to-end but not verified against a real
+whisper.cpp build; the README says so.

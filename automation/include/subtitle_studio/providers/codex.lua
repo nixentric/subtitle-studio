@@ -193,7 +193,9 @@ function M.parse_exec(ctx, req, result)
   end
 
   local helper = nil
-  if req.last_message_path then
+  if req.last_message_path and result.ok then
+    -- Only trust the file for a successful run: a failed run may leave a
+    -- stale message from an earlier attempt behind.
     local text = fs.read(req.last_message_path)
     if text and text ~= "" then
       helper = text

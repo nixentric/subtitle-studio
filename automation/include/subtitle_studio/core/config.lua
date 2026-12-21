@@ -44,7 +44,7 @@ M.LANGUAGES = {
   { code = "nl", label = "Dutch" },
   { code = "pl", label = "Polish" },
   { code = "uk", label = "Ukrainian" },
-]
+}
 
 M.DEFAULTS = {
   version = M.SCHEMA_VERSION,

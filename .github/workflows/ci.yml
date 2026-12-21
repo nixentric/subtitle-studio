@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: ["main", "feature/**"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Lua tests, syntax and packaging
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Install LuaJIT and shellcheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y luajit shellcheck
+
+      - name: Report runtime
+        run: luajit -v
+
+      - name: Compile every Lua module
+        run: |
+          set -e
+          find automation tests -name '*.lua' -print0 |
+            while IFS= read -r -d '' file; do
+              luajit -e "assert(loadfile('$file'))" || { echo "syntax error: $file" >&2; exit 1; }
+            done
+
+      - name: Run the test suite
+        run: luajit tests/run.lua
+
+      - name: Lint the shell scripts
+        run: |
+          shellcheck installers/*.sh
+          shellcheck tests/fixtures/bin/_helpers.sh tests/fixtures/bin/mock-whisper tests/fixtures/bin/mock-ffmpeg
+
+      - name: Packaging sanity
+        run: |
+          set -e
+          test -f automation/autoload/subtitle-studio.lua
+          test -d automation/include/subtitle_studio
+          test -x installers/install-macos.sh
+          test -x installers/uninstall-macos.sh
+          test -x tests/fixtures/bin/mock-whisper
+          test -x tests/fixtures/bin/mock-ffmpeg
+          grep -q 'subtitle_studio.app' automation/autoload/subtitle-studio.lua
+          if grep -rnE 'gpt-[0-9]|claude-[0-9]|gemini-[0-9]' automation/include; then
+            echo 'hardcoded model identifier found' >&2
+            exit 1
+          fi
+
+      - name: Installer dry run and sandboxed install
+        run: |
+          set -e
+          export SUBTITLE_STUDIO_AEGISUB_HOME="$(mktemp -d)/Aegisub"
+          ./installers/install-macos.sh --dry-run
+          test ! -e "$SUBTITLE_STUDIO_AEGISUB_HOME/automation"
+
+          ./installers/install-macos.sh
+          test -f "$SUBTITLE_STUDIO_AEGISUB_HOME/automation/autoload/subtitle-studio.lua"
+          test -f "$SUBTITLE_STUDIO_AEGISUB_HOME/automation/include/subtitle_studio/app.lua"
+
+          ./installers/uninstall-macos.sh --dry-run
+          test -f "$SUBTITLE_STUDIO_AEGISUB_HOME/automation/autoload/subtitle-studio.lua"
+
+          ./installers/uninstall-macos.sh
+          test ! -e "$SUBTITLE_STUDIO_AEGISUB_HOME/automation/autoload/subtitle-studio.lua"
+          test ! -e "$SUBTITLE_STUDIO_AEGISUB_HOME/automation/include/subtitle_studio"
+
+      - name: Refuse to touch an application bundle
+        run: |
+          if SUBTITLE_STUDIO_AEGISUB_HOME="/Applications/Aegisub.app/Contents/Resources" \
+            ./installers/install-macos.sh --dry-run; then
+            echo 'installer must refuse an app bundle path' >&2
+            exit 1
+          fi
