@@ -214,15 +214,11 @@ The suite sandboxes all plugin data into a throwaway directory, and every
 provider/whisper/ffmpeg interaction is a local mock under
 `tests/fixtures/bin/`. CI (`.github/workflows/ci.yml`) compiles every module,
 runs the suite, lints the shell scripts, checks packaging, and performs a
-sandboxed installer round trip. Ubuntu's `luajit` package has no LuaFileSystem
-and returns Lua 5.2-style `os.execute` results, so the suite is also run
-against that runtime — it is the one CI uses.
-
-CI's `luajit` is not the runtime Aegisub ships: the Ubuntu package has no
-LuaFileSystem and is built with `LUA52COMPAT`, so `os.execute` returns
-`true, "exit", 0` rather than a wait status. The suite includes a test that
-reproduces that environment on any host, because a `status == 0` check made
-every directory look missing there and aborted the run before the first test.
+sandboxed installer round trip. CI's `luajit` is not the runtime Aegisub
+ships: the Ubuntu package has no LuaFileSystem and is built with
+`LUA52COMPAT`, so `os.execute` returns `true, "exit", 0` rather than a wait
+status. A dedicated spec reproduces that environment on any host, because a
+`status == 0` check used to make every directory look missing there.
 
 ## License
 
