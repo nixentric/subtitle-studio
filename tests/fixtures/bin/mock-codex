@@ -1,0 +1,120 @@
+#!/bin/sh
+# Mock of `codex` (verified against codex-cli 0.179.0).
+#
+# Behaviour is driven by MOCK_CODEX_* environment variables so a single
+# executable covers every success and failure path the adapters must handle.
+#
+#   MOCK_CODEX_AUTH=1|0                     login status
+#   MOCK_CODEX_MODELS_MODE=ok|empty|malformed|jsonrpc-error|crash|garbage
+#   MOCK_CODEX_EXEC_MODE=ok|empty|error|garbage|no-last-message
+#   MOCK_CODEX_EXEC_TEXT=<text>             response text for exec
+#   MOCK_CODEX_RESPONSE_FILE=<path>         response body for exec (raw JSON)
+#   MOCK_DELAY=<seconds>                    artificial latency
+
+. "$(dirname -- "$0")/_helpers.sh"
+
+case "$1" in
+  --version)
+    printf 'codex-cli 0.179.0\n'
+    exit 0
+    ;;
+
+  login)
+    if [ "$2" = "status" ]; then
+      if [ "${MOCK_CODEX_AUTH:-1}" = "1" ]; then
+        printf 'Logged in using ChatGPT\n'
+        exit 0
+      fi
+      printf 'Not logged in\n' >&2
+      exit 1
+    fi
+    ;;
+
+  app-server)
+    if [ "${MOCK_CODEX_MODELS_MODE}" = "crash" ]; then
+      printf 'fatal: app server crashed\n' >&2
+      exit 1
+    fi
+    if [ "${MOCK_CODEX_MODELS_MODE}" = "garbage" ]; then
+      printf 'this is not json\n'
+      exit 0
+    fi
+    while IFS= read -r line; do
+      case "$line" in
+        *'"method":"initialize"'*)
+          printf '{"id":1,"result":{"userAgent":"mock-codex/0.179.0","platformFamily":"unix","platformOs":"macos"}}\n'
+          ;;
+        *'"method":"model/list"'*)
+          case "${MOCK_CODEX_MODELS_MODE:-ok}" in
+            empty)
+              printf '{"id":2,"result":{"data":[]}}\n'
+              ;;
+            malformed)
+              printf '{"id":2,"result":{"data":"not-an-array"}}\n'
+              ;;
+            jsonrpc-error)
+              printf '{"id":2,"error":{"code":-32601,"message":"method not found"}}\n'
+              ;;
+            *)
+              cat "$(fixture codex-models.json)"
+              printf '\n'
+              ;;
+          esac
+          ;;
+      esac
+    done
+    exit 0
+    ;;
+
+  exec)
+    out=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        -o | --output-last-message)
+          out="$2"
+          shift 2
+          ;;
+        *)
+          shift
+          ;;
+      esac
+    done
+
+    # The real CLI reads the prompt from stdin when no positional is given.
+    drain_stdin
+    mock_delay
+
+    case "${MOCK_CODEX_EXEC_MODE:-ok}" in
+      error)
+        printf 'stream error: rate limited\n' >&2
+        exit 42
+        ;;
+      empty)
+        printf '{"type":"turn.completed"}\n'
+        exit 0
+        ;;
+      garbage)
+        printf 'not json at all\n'
+        exit 0
+        ;;
+      no-last-message)
+        text="${MOCK_CODEX_EXEC_TEXT:-PONG}"
+        printf '{"type":"item.completed","item":{"type":"agent_message","text":"%s"}}\n' "$text"
+        exit 0
+        ;;
+      *)
+        if [ -n "${MOCK_CODEX_RESPONSE_FILE}" ] && [ -n "$out" ]; then
+          cat "$MOCK_CODEX_RESPONSE_FILE" >"$out"
+        elif [ -n "${MOCK_CODEX_EXEC_TEXT}" ] && [ -n "$out" ]; then
+          printf '%s' "$MOCK_CODEX_EXEC_TEXT" >"$out"
+        fi
+        printf '{"type":"item.completed","item":{"type":"agent_message","text":"MOCK"}}\n'
+        printf '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":2}}\n'
+        exit 0
+        ;;
+    esac
+    ;;
+esac
+
+printf 'mock-codex: unsupported invocation: %s\n' "$*" >&2
+exit 64

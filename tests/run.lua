@@ -5,12 +5,11 @@
 --   luajit tests/run.lua json           run specs whose name contains "json"
 --   lua5.1 tests/run.lua                same, under PUC Lua 5.1
 --
--- The suite is version tolerant (Lua 5.1 / LuaJIT / 5.2+ in 5.1-compatible
--- mode) because Aegisub itself ships LuaJIT 2.1 while CI also exercises PUC
--- Lua 5.1 for portability.
+-- The suite is version tolerant (Lua 5.1 / LuaJIT / 5.2+) because Aegisub
+-- ships LuaJIT 2.1 while CI also exercises PUC Lua 5.1 for portability.
 
 local function script_dir()
-  local source = arg and arg[0] or "tests/run.lua"
+  local source = (arg and arg[0]) or "tests/run.lua"
   local dir = source:match("^(.*)[/\\]run%.lua$")
   return dir or "."
 end
@@ -30,6 +29,7 @@ package.path = table.concat({
 
 _G.SUBTITLE_STUDIO_ROOT = root
 _G.SUBTITLE_STUDIO_TESTS = tests_dir
+_G.SUBTITLE_STUDIO_TEST_ENV = true
 
 local framework = require("tests.framework")
 _G.describe = framework.describe
@@ -49,11 +49,20 @@ _G.assert_matches = framework.assert_matches
 _G.assert_error = framework.assert_error
 _G.assert_returns_error = framework.assert_returns_error
 
--- Optional environment for the tests that exercise Aegisub-specific code.
-_G.SUBTITLE_STUDIO_TEST_ENV = true
-
--- Discover spec files.
 local fs = require("subtitle_studio.core.fs")
+local paths = require("subtitle_studio.core.paths")
+
+-- Every persistent file the plugin writes (settings, caches, drafts) is
+-- isolated inside a throwaway directory, so the suite can never touch a real
+-- Aegisub install and tests stay order-independent.
+local sandbox_root = fs.mkdtemp("subtitle-studio-tests")
+if not sandbox_root then
+  io.stderr:write("fatal: cannot create a sandbox directory\n")
+  os.exit(2)
+end
+paths.set_override({ data_dir = sandbox_root })
+_G.SUBTITLE_STUDIO_SANDBOX = sandbox_root
+
 local spec_dir = tests_dir .. "/spec"
 local entries = fs.list_dir(spec_dir)
 if not entries then
@@ -61,12 +70,12 @@ if not entries then
   os.exit(2)
 end
 
-local filter = arg and arg[1] or nil
-
+local filter = (arg and arg[1]) or nil
 local loaded = 0
+
 for _, entry in ipairs(entries) do
-  if entry:match("%.lua$") then
-    local name = entry:gsub("%.lua$", "")
+  local name = entry:match("^(.+)%.lua$")
+  if name then
     local module_name = "tests.spec." .. name
     framework.set_file(entry)
     local ok, err = pcall(require, module_name)
@@ -83,9 +92,16 @@ if loaded == 0 then
   os.exit(2)
 end
 
-io.write(string.format("Lua %s (%s)\n", _VERSION, type(jit) == "table" and jit.version or "PUC"))
-io.write(string.format("root: %s\n", root))
-io.write(string.format("specs: %d files, %d tests\n\n", loaded, #framework.tests))
+io.write(
+  string.format(
+    "Lua %s (%s)\nroot: %s\nspecs: %d files, %d tests\n\n",
+    _VERSION,
+    type(jit) == "table" and jit.version or "PUC",
+    root,
+    loaded,
+    #framework.tests
+  )
+)
 
 local _, failed = framework.run({ filter = filter })
 os.exit(failed == 0 and 0 or 1)

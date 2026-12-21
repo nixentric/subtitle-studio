@@ -1,0 +1,66 @@
+#!/bin/sh
+# Mock of `opencode` (verified against opencode v2.6.6).
+#
+#   MOCK_OPENCODE_AUTH=1|0
+#   MOCK_OPENCODE_MODELS_MODE=ok|empty|error
+#   MOCK_OPENCODE_RESPONSE_FILE=<path>   raw response body
+#   MOCK_OPENCODE_EXIT=<code>
+#   MOCK_DELAY=<seconds>
+
+. "$(dirname -- "$0")/_helpers.sh"
+
+case "$1" in
+  --version)
+    printf 'opencode v2.6.6\n'
+    exit 0
+    ;;
+
+  auth)
+    if [ "$2" = "list" ]; then
+      if [ "${MOCK_OPENCODE_AUTH:-1}" = "1" ]; then
+        printf 'RouterHook  RouterHook                  stored\n'
+        exit 0
+      fi
+      printf 'No credentials stored.\n'
+      exit 0
+    fi
+    ;;
+
+  models)
+    case "${MOCK_OPENCODE_MODELS_MODE:-ok}" in
+      empty)
+        exit 0
+        ;;
+      error)
+        printf 'error: no providers configured\n' >&2
+        exit 2
+        ;;
+      *)
+        printf 'opencode/big-pickle\n'
+        printf 'routerhook/anthropic/claude-sonnet-5\n'
+        printf 'routerhook/deepseek/deepseek-v4.1-flash#fast\n'
+        printf 'routerhook/qwen/qwen3-max:free\n'
+        exit 0
+        ;;
+    esac
+    ;;
+
+  run)
+    mock_delay
+    if [ -n "${MOCK_OPENCODE_EXIT}" ]; then
+      exit "${MOCK_OPENCODE_EXIT}"
+    fi
+    if [ -n "${MOCK_OPENCODE_RESPONSE_FILE}" ]; then
+      body=$(json_escape <"$MOCK_OPENCODE_RESPONSE_FILE")
+    else
+      body="PONG"
+    fi
+    printf '{"type":"step_start","sessionID":"ses_mock"}\n'
+    printf '{"type":"text","sessionID":"ses_mock","part":{"type":"text","text":"%s"}}\n' "$body"
+    printf '{"type":"step_finish","sessionID":"ses_mock","part":{"type":"step-finish","reason":"stop"}}\n'
+    exit 0
+    ;;
+esac
+
+printf 'mock-opencode: unsupported invocation: %s\n' "$*" >&2
+exit 64

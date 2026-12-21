@@ -13,6 +13,16 @@ local fs = require("subtitle_studio.core.fs")
 
 local M = {}
 
+-- Test/portable overrides, set through `M.set_override`. Env-based overrides
+-- cannot be used from a Lua process (no os.setenv in 5.1), so the override
+-- table is the supported hook for the test suite.
+local overrides = {}
+
+--- Override resolved directories (tests, portable installs).
+function M.set_override(tbl)
+  overrides = tbl or {}
+end
+
 local function getenv(name)
   local value = os.getenv(name)
   if value == nil or value == "" then
@@ -42,6 +52,9 @@ M.decode_token = decode_token
 
 --- The Aegisub user directory.
 function M.aegisub_user_dir()
+  if overrides.aegisub_user_dir then
+    return overrides.aegisub_user_dir
+  end
   local override = getenv("SUBTITLE_STUDIO_AEGISUB_HOME")
   if override then
     return override
@@ -71,6 +84,9 @@ end
 
 --- Directory holding settings, caches and drafts.
 function M.data_dir()
+  if overrides.data_dir then
+    return overrides.data_dir
+  end
   local override = getenv("SUBTITLE_STUDIO_HOME")
   if override then
     return override
