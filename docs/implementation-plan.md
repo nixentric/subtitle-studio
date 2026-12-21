@@ -16,7 +16,7 @@ Status: living document. Last updated during the MVP implementation pass.
 | OpenCode CLI | `opencode v2.6.6` at `/opt/homebrew/bin/opencode` | `opencode --version` |
 | FFmpeg | 8.1.1 at `/opt/homebrew/bin/ffmpeg` | `ffmpeg -version` |
 | whisper.cpp | **not installed** | `which whisper-cli whisper-cpp` |
-| Test suite | **309 tests, 0 failures** (LuaJIT 2.1) | `luajit tests/run.lua` |
+| Test suite | **310 tests, 0 failures** (LuaJIT 2.1) | `luajit tests/run.lua` |
 | GitHub | `gh` auth + remote `origin` | `git remote -v`, PR opened from the branch |
 
 Because the tests must run without Aegisub, every module that touches the Aegisub
@@ -61,6 +61,12 @@ against `github.com/Aegisub/Aegisub` (`libaegisub/lua/modules.cpp`,
 * **No JSON module is shipped.** Subtitle Studio therefore ships its own
   strict pure-Lua JSON codec (`core/json.lua`), which is also what makes the
   translation cache/drafts portable.
+* **`os.execute` has two conventions.** Ubuntu's `luajit` package is built
+  with `LUA52COMPAT`, so it returns `true` / `nil, "exit", code` while stock
+  LuaJIT and Aegisub return a POSIX wait status. `core/fs.lua` normalises both
+  through one `exit_code` helper and the same image ships no LuaFileSystem,
+  so `core.fs` must work from shell probes alone. A dedicated spec emulates
+  that runtime; it is what CI executes.
 
 ## 3. Verified CLI contracts
 

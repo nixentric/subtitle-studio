@@ -36,7 +36,7 @@ proven it against the real thing yet.
 | UI layout | every dialog is built only from Aegisub's supported control classes; unsupported classes are rejected by validation |
 | Packaging | autoload entry point, installer executability, mock CLI executability, absence of hardcoded model ids, installer dry run and sandboxed install/uninstall round trip |
 
-Current suite: **309 tests, 0 failures** under LuaJIT 2.1.
+Current suite: **310 tests, 0 failures** under LuaJIT 2.1.
 
 ### Implemented, but only manually verified (no automated test)
 
@@ -214,7 +214,15 @@ The suite sandboxes all plugin data into a throwaway directory, and every
 provider/whisper/ffmpeg interaction is a local mock under
 `tests/fixtures/bin/`. CI (`.github/workflows/ci.yml`) compiles every module,
 runs the suite, lints the shell scripts, checks packaging, and performs a
-sandboxed installer round trip.
+sandboxed installer round trip. Ubuntu's `luajit` package has no LuaFileSystem
+and returns Lua 5.2-style `os.execute` results, so the suite is also run
+against that runtime — it is the one CI uses.
+
+CI's `luajit` is not the runtime Aegisub ships: the Ubuntu package has no
+LuaFileSystem and is built with `LUA52COMPAT`, so `os.execute` returns
+`true, "exit", 0` rather than a wait status. The suite includes a test that
+reproduces that environment on any host, because a `status == 0` check made
+every directory look missing there and aborted the run before the first test.
 
 ## License
 
