@@ -42,7 +42,6 @@ local function apply_result(settings, page, result)
   local ai = settings.ai
   local translation = settings.translation
   local advanced = settings.advanced
-  local transcription = settings.transcription
 
   local provider_label = result.provider
   if type(provider_label) == "string" then
@@ -106,19 +105,6 @@ local function apply_result(settings, page, result)
     advanced.debug_logging = result.debug_logging
   end
 
-  if type(result.ffmpeg) == "string" then
-    transcription.ffmpeg = util.trim(result.ffmpeg)
-  end
-  if type(result.whisper) == "string" then
-    transcription.whisper = util.trim(result.whisper)
-  end
-  if type(result.whisper_model_dir) == "string" then
-    transcription.model_dir = util.trim(result.whisper_model_dir)
-  end
-  if type(result.whisper_model) == "string" then
-    transcription.model = util.trim(result.whisper_model)
-  end
-
   return settings
 end
 
@@ -148,7 +134,7 @@ function M.run(settings, opts)
     version = opts.version,
   }
 
-  -- Settings has four pages; Aegisub has no notebook control, so the dialog
+  -- Settings has three pages; Aegisub has no notebook control, so the dialog
   -- is redrawn one page at a time and "< Previous" / "Next >" move between
   -- them. Edits are applied to `settings` before the page changes, which is
   -- why an untouched page cannot lose a value (see `changed_result`).

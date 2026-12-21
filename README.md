@@ -1,15 +1,18 @@
 # Subtitle Studio
 
 Subtitle Studio is a native **Aegisub Automation 4 Lua** plugin for AI subtitle
-translation, review and local speech transcription. It runs inside Aegisub: no
-separate app, no server, no Electron/Tauri shell, no Rust/Node/Python backend.
-It talks to AI providers only through the CLIs you already installed
-(`codex`, `claude`, `agy`, `opencode`) and to Whisper only through a local
-`whisper-cli` binary and FFmpeg.
+translation and proofreading. It runs inside Aegisub: no separate app, no
+server, no Electron/Tauri shell, no Rust/Node/Python backend. It talks to AI
+providers only through the CLIs you already installed (`codex`, `claude`,
+`agy`, `opencode`) and only ever rewrites the text of existing subtitle lines.
 
-**What it is not:** it does not bundle a model, does not download models, does
-not send anything anywhere on its own, and does not modify the Aegisub
-application bundle.
+**What it is not:** it does not generate subtitles from audio or video, does
+not bundle or download a model, does not send anything anywhere on its own, and
+does not modify the Aegisub application bundle.
+
+> Scope history: the earlier automatic subtitle-generation feature (local
+> speech recognition) was removed in December 2026. Subtitle Studio now
+> translates and proofreads subtitle text only.
 
 ---
 
@@ -32,11 +35,10 @@ proven it against the real thing yet.
 | Translation | ASS tag/line-break/drawing protection and strict restore, prompt construction, JSON response validation, batching with context, glossary matching, translation memory keys/LRU/quarantine, retries, cancellation, draft ordering |
 | Review | pagination, selection, editing, approval rules, draft persistence, apply planning (conflicts, invalid lines), the single write path (text only), dialog driver against a scripted fake Aegisub API |
 | Quality checks | unchanged text, markup drift, dropped line breaks, leftover placeholders, line length, reading speed, repeated words, glossary omissions |
-| Transcription | whisper.cpp JSON parsing and argv, local model listing, deterministic segmentation/merging/clamping, FFmpeg argv shape, the full media → WAV → transcript → line pipeline through mock FFmpeg/whisper CLIs |
 | UI layout | every dialog is built only from Aegisub's supported control classes; every control carries explicit `x`/`y`/`width`/`height` cells, no two controls share a cell on a page, cells stay inside the declared grid, and the paged settings form carries its six buttons on every page |
 | Packaging | autoload entry point, installer executability, mock CLI executability, absence of hardcoded model ids, installer dry run and sandboxed install/uninstall round trip |
 
-Current suite: **332 tests, 0 failures** under LuaJIT 2.1, including a
+Current suite: **300 tests, 0 failures** under LuaJIT 2.1, including a
 regression spec that reproduces the exact `aegisub.lfs` return shapes of
 Aegisub 3.4.2 (`tests/spec/15_core_fs_aegisub_spec.lua`).
 
@@ -46,8 +48,7 @@ Aegisub 3.4.2 (`tests/spec/15_core_fs_aegisub_spec.lua`).
 | --- | --- |
 | CLI versions / auth / model discovery on this machine | `codex-cli 0.179.0` (`codex login status` → logged in; app-server `model/list` → **9 models** live, schema checked with `codex app-server generate-json-schema`), `agy 1.6.1` (`agy models`), `opencode v2.6.6` (`opencode models`), `claude 2.1.326` (`claude auth status` → JSON). Recorded in `docs/implementation-plan.md`. |
 | Real one-shot provider calls | The adapters' arg/parse logic was checked against those CLIs; the tests themselves use mock binaries so CI needs no credentials. |
-| FFmpeg presence | `ffmpeg 8.1.1` installed; flags used here come from its own `-h`/`-version` output. Automated tests use a mock FFmpeg. |
-| Aegisub 3.4.2 dialogs | Aegisub 3.4.2 is installed at `/Applications/Aegisub.app` and the plugin was installed into `~/Library/Application Support/Aegisub/automation/`. The settings form was opened and paged through all four pages (`< Previous` / `Next >`) with a screenshot of each, and the review grid rendered its header row plus one row per draft in a normal-sized window. Aegisub's own log confirms the cells, e.g. `created control: 'provider', (1,2)(1,1)` and `custom_instructions', (0,8)(2,4)`; screenshots are referenced in `docs/implementation-plan.md` §7. |
+| Aegisub 3.4.2 dialogs | Aegisub 3.4.2 is installed at `/Applications/Aegisub.app` and the plugin was installed into `~/Library/Application Support/Aegisub/automation/`. The settings form was opened and paged through all three pages (`< Previous` / `Next >`) with a screenshot of each, and the review grid rendered its header row plus one row per draft in a normal-sized window. Aegisub's own log confirms the cells, e.g. `created control: 'provider', (1,2)(1,1)` and `custom_instructions', (0,8)(2,4)`; screenshots are referenced in `docs/implementation-plan.md` §7. |
 | Saving settings and review drafts inside Aegisub | Clicking `Automation > Subtitle Studio > Settings…` then `OK` writes `automation/subtitle-studio/settings.json` (plus `model-cache.json`). `Automation > Subtitle Studio > Review Translation Drafts…` lists saved drafts through `aegisub.lfs`, opens the review grid with their lines, and `Save Draft` after editing a translation rewrites that draft's JSON (`updated_at_ms` and `edited` change on disk). |
 
 ### Implemented but **not verified** against the real runtime
@@ -55,8 +56,6 @@ Aegisub 3.4.2 (`tests/spec/15_core_fs_aegisub_spec.lua`).
 | Item | Why it is unverified |
 | --- | --- |
 | Running inside Aegisub | Macro registration, the settings and review dialogs, and draft storage were exercised in a real Aegisub 3.4.2 build, but the progress window, undo points and a full translation run are still covered only against a fake API; there is no automated test that drives the host. |
-| whisper.cpp transcription | `whisper-cli` is not installed. The `-m/-f/-l/-oj/-of` contract is taken from whisper.cpp's documented CLI and covered by a mock; a real binary has never run this code. |
-| Media file selection | `aegisub.dialog.open` is used when present, with a typed-path fallback. Neither has been clicked in a real Aegisub build. |
 | Full translation in Aegisub | Text is generated into drafts and applied only after approval; that workflow has not been run inside Aegisub. |
 | A successful Claude Code completion | `claude 2.1.326` is installed here, but its account is signed out (`claude auth status` → `"loggedIn": false`), so the adapter was verified on real version/auth/argv/error-envelope output only. A real translation through `claude` has not happened yet; the mock covers the success path. |
 | Claude Code model discovery | Claude Code exposes no model listing command, so the adapter reports "unsupported" and the UI falls back to the provider default plus a manual model id override. |
@@ -65,7 +64,7 @@ Aegisub 3.4.2 (`tests/spec/15_core_fs_aegisub_spec.lua`).
 
 | Item | Status |
 | --- | --- |
-| Whisper model download or conversion | Not implemented. Subtitle Studio only lists local `.bin` files and refuses to guess; download is left to the user. |
+| Subtitle generation from media | Out of scope. The local speech-recognition feature was removed in December 2026; this plugin translates and proofreads existing subtitle text only. |
 | Glossary editor UI | The engine and prompt support glossaries, but the settings dialog has no editor; entries currently live in `settings.json`. |
 | Provider fallback between CLIs | Not implemented. |
 | Claude Code model discovery | `claude` has no model listing command. The provider always shows "Provider default"; use the model id override field for an exact name. |
@@ -83,10 +82,6 @@ Aegisub 3.4.2 (`tests/spec/15_core_fs_aegisub_spec.lua`).
   * [Claude Code](https://code.claude.com) (`claude`)
   * Antigravity CLI (`agy`)
   * [OpenCode](https://opencode.ai) (`opencode`)
-* Optional, for local transcription:
-  * FFmpeg (`brew install ffmpeg`)
-  * whisper.cpp (`brew install whisper-cpp`, or a built `whisper-cli`)
-  * a local ggml Whisper model (`ggml-*.bin`)
 
 macOS is the supported platform for the installer and process control. The Lua
 code itself is plain Lua 5.1/LuaJIT.
@@ -132,9 +127,8 @@ Manual install: copy `automation/autoload/subtitle-studio.lua` into
 | --- | --- |
 | **AI Translate…** | Translates the selected dialogue, or every dialogue line when nothing is selected, into the configured target language. Produces drafts; nothing is written until you approve lines in the review dialog. |
 | **Review Translation Drafts…** | Opens saved drafts. Lines can be edited, selected, approved and applied. Applying changes only the `text` field, after an undo point. |
-| **Generate Subtitles…** | Extracts audio with FFmpeg, transcribes locally with whisper.cpp, segments the result into readable lines and inserts them as new dialogue lines. |
 | **Proofread Selected Lines…** | Sends selected text through the same draft/review workflow in the target language to catch awkward phrasing. |
-| **Settings…** | Provider, executable path, model, reasoning effort, languages, tone, batch/context size, prompts, cache, timeouts, transcription paths. |
+| **Settings…** | Provider, executable path, model, reasoning effort, languages, tone, batch/context size, prompts, cache, timeouts. |
 
 The first time you translate, Subtitle Studio asks for confirmation before
 sending subtitle text to an external CLI. Provider terms, usage limits and
@@ -163,15 +157,11 @@ Notable fields:
 * `translation.cache_enabled` — reuse previous translations from local memory.
 * `translation.glossary` — array of `{source, target, note}` entries (file only
   for now).
-* `transcription.ffmpeg` / `whisper` / `model_dir` / `model` — optional explicit
-  paths; blank means auto-detect.
 
 ## Privacy
 
 * AI text leaves your machine **only** when you run a translate/proofread macro
-  and confirm the prompt.
-* Transcription is fully local: FFmpeg → WAV → whisper.cpp. No audio or
-  subtitles are uploaded.
+  and confirm the prompt. No audio or video file is involved.
 * Settings, drafts, translation memory, model cache and logs live under the
   Aegisub user directory, never in the app bundle.
 * No credentials are read or stored by the plugin; authentication belongs to
@@ -186,7 +176,6 @@ automation/include/subtitle_studio/
   providers/    discovery, JSON-RPC, codex, claude, antigravity, opencode, registry, models
   translation/  protector, prompt, validator, batching, glossary, memory, checks, engine
   review/       session, drafts, apply (the only document write path)
-  transcription/ffmpeg, whisper, models, segmenter, generator
   ui/           pure layouts + review/settings dialog drivers
   storage/      settings, JSON store, model cache
   app.lua       macro orchestration
@@ -211,18 +200,17 @@ Run one area (substring match on the test name):
 
 ```sh
 luajit tests/run.lua review
-luajit tests/run.lua transcription
 ```
 
 The suite sandboxes all plugin data into a throwaway directory, and every
-provider/whisper/ffmpeg interaction is a local mock under
-`tests/fixtures/bin/`. CI (`.github/workflows/ci.yml`) compiles every module,
-runs the suite, lints the shell scripts, checks packaging, and performs a
-sandboxed installer round trip. A clean `ubuntu:24.04` with apt's `luajit`
-(same 332 tests, no LuaFileSystem) also passes. CI's runner build differs
-again: its `os.execute` returns `true, "exit", 0` rather than a wait status,
-which is why a dedicated spec reproduces both conditions on any host — a
-`status == 0` check used to make every directory look missing there.
+provider interaction is a local mock under `tests/fixtures/bin/`. CI
+(`.github/workflows/ci.yml`) compiles every module, runs the suite, lints the
+shell scripts, checks packaging, and performs a sandboxed installer round trip.
+A clean `ubuntu:24.04` with apt's `luajit` (same 300 tests, no LuaFileSystem)
+also passes. CI's runner build differs again: its `os.execute` returns
+`true, "exit", 0` rather than a wait status, which is why a dedicated spec
+reproduces both conditions on any host — a `status == 0` check used to make
+every directory look missing there.
 
 ## License
 

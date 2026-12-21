@@ -4,9 +4,8 @@
 --
 -- This is the only module that reads from or writes to the live subtitle
 -- document. Translations are generated into drafts, reviewed in a dialog, and
--- only approved drafts reach `review.apply`; generation inserts new lines
--- after an undo point. AI providers never see the document, only the batch of
--- text the engine builds.
+-- only approved drafts reach `review.apply`. AI providers never see the
+-- document, only the batch of text the engine builds.
 
 local checks = require("subtitle_studio.translation.checks")
 local config = require("subtitle_studio.core.config")
@@ -14,15 +13,12 @@ local drafts = require("subtitle_studio.review.drafts")
 local engine = require("subtitle_studio.translation.engine")
 local env = require("subtitle_studio.core.env")
 local errors = require("subtitle_studio.core.errors")
-local generator = require("subtitle_studio.transcription.generator")
 local json = require("subtitle_studio.core.json")
 local log = require("subtitle_studio.core.log")
 local session = require("subtitle_studio.review.session")
 local settings_store = require("subtitle_studio.storage.settings")
-local ui_layout = require("subtitle_studio.ui.layout")
 local review_dialog = require("subtitle_studio.ui.review_dialog")
 local settings_dialog = require("subtitle_studio.ui.settings_dialog")
-local util = require("subtitle_studio.core.util")
 
 local M = {}
 
@@ -35,17 +31,13 @@ M.MACROS = {
     name = "Subtitle Studio/Review Translation Drafts…",
     description = "Review, edit and approve saved translation drafts before applying them.",
   },
-  generate = {
-    name = "Subtitle Studio/Generate Subtitles…",
-    description = "Transcribe a media file locally with FFmpeg and whisper.cpp.",
-  },
   proofread = {
     name = "Subtitle Studio/Proofread Selected Lines…",
     description = "Ask the configured AI CLI to improve selected dialogue, then review the suggestions.",
   },
   settings = {
     name = "Subtitle Studio/Settings…",
-    description = "Configure the AI provider, translation and transcription settings.",
+    description = "Configure the AI provider, translation and review settings.",
   },
 }
 
@@ -155,38 +147,6 @@ local function show_draft_error(err)
   message(errors.to_string(err), "Subtitle Studio")
 end
 
---- Native text prompt fallback (no media file picker assumption).
-local function ask_media_path()
-  local host = api()
-  if not host or type(host.dialog) ~= "table" or type(host.dialog.display) ~= "function" then
-    return nil
-  end
-
-  -- Prefer the real file picker when the host exposes it.
-  if type(host.dialog.open) == "function" then
-    local ok, path = pcall(host.dialog.open, "Select media file", "", "", {
-      "Media files (*.mkv;*.mp4;*.mov;*.avi;*.webm;*.wav;*.mp3;*.flac;*.m4a)|*.*",
-      "All files|*.*",
-    })
-    if ok and type(path) == "string" and path ~= "" then
-      return path
-    end
-    if ok and path == nil then
-      -- The user cancelled the picker.
-      return nil
-    end
-  end
-
-  local button, result = host.dialog.display({
-    { class = "label", label = "Media file to transcribe (audio or video):", x = 0, y = 0 },
-    { class = "edit", name = "path", value = "", x = 0, y = 1 },
-  }, { "Transcribe", "Cancel" })
-  if button ~= "Transcribe" then
-    return nil
-  end
-  return util.trim((result and result.path) or "")
-end
-
 --- Ask which saved draft to review.
 local function choose_draft(list)
   local host = api()
@@ -222,44 +182,6 @@ local function choose_draft(list)
     return nil
   end
   return lookup[result and result.draft] or list[1]
-end
-
-local function insert_generated_lines(subs, lines, opts)
-  local template
-  for index = 1, #subs do
-    if subs[index].class == "dialogue" then
-      template = subs[index]
-      break
-    end
-  end
-
-  env.call("set_undo_point", "Subtitle Studio: insert generated subtitles")
-  local inserted = 0
-  for _, line in ipairs(lines) do
-    local entry = {
-      class = "dialogue",
-      section = "[Events]",
-      layer = template and tonumber(template.layer) or 0,
-      start_time = math.max(0, math.floor(line.start_ms)),
-      end_time = math.max(1, math.floor(line.end_ms)),
-      style = (template and template.style) or "Default",
-      actor = (template and template.actor) or "",
-      margin_l = template and template.margin_l or 10,
-      margin_r = template and template.margin_r or 10,
-      margin_v = template and template.margin_v or 10,
-      effect = (template and template.effect) or "",
-      comment = false,
-      text = line.text,
-    }
-    if subs.append then
-      subs:append(entry)
-      inserted = inserted + 1
-    elseif subs.insert then
-      subs:insert(#subs + 1, entry)
-      inserted = inserted + 1
-    end
-  end
-  return inserted
 end
 
 -- ---------------------------------------------------------------------------
@@ -398,40 +320,6 @@ function M.review(subs, selected)
   end
 end
 
---- Generate subtitles from a media file.
-function M.generate(subs, selected)
-  local cfg = settings_store.load()
-  local path = ask_media_path()
-  if not path or path == "" then
-    message("No media file was selected. Set the media path in Settings or run the macro again.")
-    return
-  end
-
-  progress_title("Subtitle Studio: generating subtitles")
-  progress_task("Starting FFmpeg…")
-
-  local result, err = generator.generate(cfg, {
-    media_path = path,
-    is_cancelled = cancelled,
-    on_progress = function(state)
-      progress_task(string.format("%s: %s", tostring(state.phase), tostring(state.detail or "")))
-    end,
-  })
-  if not result then
-    show_draft_error(err)
-    return
-  end
-  if #result.lines == 0 then
-    message("Whisper returned no speech for this file.")
-    return
-  end
-
-  local inserted = insert_generated_lines(subs, result.lines, {
-    style = (cfg.transcription and cfg.transcription.style) or nil,
-  })
-  message(string.format("Inserted %d subtitle line(s) using %s.", inserted, tostring(result.model_label or result.model)))
-end
-
 --- Proofread selected lines through the same draft/review workflow.
 function M.proofread(subs, selected)
   local cfg = settings_store.load()
@@ -546,7 +434,6 @@ function M.register()
 
   host.register_macro(M.MACROS.translate.name, M.MACROS.translate.description, M.translate)
   host.register_macro(M.MACROS.review.name, M.MACROS.review.description, M.review)
-  host.register_macro(M.MACROS.generate.name, M.MACROS.generate.description, M.generate)
   host.register_macro(M.MACROS.proofread.name, M.MACROS.proofread.description, M.proofread)
   host.register_macro(M.MACROS.settings.name, M.MACROS.settings.description, M.open_settings)
   return true

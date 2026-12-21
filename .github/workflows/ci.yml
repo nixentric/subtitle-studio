@@ -49,8 +49,6 @@ jobs:
           test -x tests/fixtures/bin/mock-claude
           test -x tests/fixtures/bin/mock-agy
           test -x tests/fixtures/bin/mock-opencode
-          test -x tests/fixtures/bin/mock-whisper
-          test -x tests/fixtures/bin/mock-ffmpeg
           grep -q 'subtitle_studio.app' automation/autoload/subtitle-studio.lua
           if grep -rnE 'gpt-[0-9]|claude-[0-9]|gemini-[0-9]' automation/include; then
             echo 'hardcoded model identifier found' >&2

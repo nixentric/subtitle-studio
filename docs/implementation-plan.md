@@ -1,6 +1,23 @@
 # Subtitle Studio — Implementation Plan
 
-Status: living document. Last updated during the MVP implementation pass.
+Status: living document. Last updated after the December 2026 scope change:
+Subtitle Studio is an **AI subtitle translator and proofreader** for existing
+subtitle text. Automatic subtitle generation from audio/video (local speech
+recognition) was removed completely.
+
+## 0. Scope and status
+
+| Area | Implemented | Automated tests | Known limitations |
+| --- | --- | --- | --- |
+| Foundation | JSON, UTF-8 utilities, errors, config schema, settings/draft stores, hashing, logging, paths, process control | Yes (syntax/require of every module plus unit specs) | POSIX process control; Windows degrades to blocking `os.execute` |
+| Providers | Codex, Claude Code, Antigravity and OpenCode adapters, auth/version checks, model discovery, model cache | Yes, against mock CLIs; real CLI versions/auth/discovery verified manually | Claude Code has no model listing and is signed out on this machine; provider fallback not implemented |
+| Translation | ASS protection/restore, prompt construction, JSON validation, batching with context, glossary, translation memory, retries, cancellation | Yes | A full translation run and undo point have not been driven inside Aegisub |
+| Review and proofreading | Draft pagination, selection, edit, approval, apply planning, single text-only write path, undo point | Yes, against a scripted fake Aegisub API | Review grid was opened in Aegisub 3.4.2; applying approved lines in the host is still unverified |
+| Settings | AI / Translation / Advanced pages, model refresh, connection test, save | Yes (layout, grid, paging, driver round trips) | No glossary editor UI |
+| Packaging and CI | macOS install/uninstall, autoload entry point, sandboxed install round trip, shell lint | Yes, and CI runs the suite on Linux | — |
+| Subtitle generation | **Removed** in December 2026 (along with its FFmpeg/whisper.cpp code, settings, UI page, tests and fixtures) | Not applicable | Out of scope; this plugin translates existing subtitle text only |
+
+Current suite: **300 tests, 0 failures** under LuaJIT 2.1.
 
 ## 1. Environment facts (verified, not assumed)
 
@@ -14,9 +31,7 @@ Status: living document. Last updated during the MVP implementation pass.
 | Antigravity CLI | `1.6.1` at `/opt/homebrew/bin/agy` | `agy --version` |
 | Claude Code CLI | `2.1.326` at `/opt/homebrew/bin/claude`, **signed out** on this machine | `claude --version`, `claude auth status` |
 | OpenCode CLI | `opencode v2.6.6` at `/opt/homebrew/bin/opencode` | `opencode --version` |
-| FFmpeg | 8.1.1 at `/opt/homebrew/bin/ffmpeg` | `ffmpeg -version` |
-| whisper.cpp | **not installed** | `which whisper-cli whisper-cpp` |
-| Test suite | **332 tests, 0 failures** (LuaJIT 2.1) | `luajit tests/run.lua` |
+| Test suite | **300 tests, 0 failures** (LuaJIT 2.1) | `luajit tests/run.lua` |
 | GitHub | `gh` auth + remote `origin` | `git remote -v`, PR opened from the branch |
 
 Because the tests must run without Aegisub, every module that touches the Aegisub
@@ -76,9 +91,9 @@ against `github.com/Aegisub/Aegisub` (`libaegisub/lua/modules.cpp`,
   `true` / `nil, "exit", code`; `luajit` 2.1.1761786044 from GitHub's runner
   image is one of the latter. `core/fs.lua` normalises both through one
   `exit_code` helper. Ubuntu ships no LuaFileSystem with `luajit` at all
-  (verified in a clean `ubuntu:24.04`: `require "lfs"` fails, 332 tests pass),
-  so `core.fs` must work from shell probes alone. A dedicated spec emulates
-  the boolean-status, no-lfs runtime on any host.
+  (verified in a clean `ubuntu:24.04`: `require "lfs"` fails), so `core.fs`
+  must work from shell probes alone. A dedicated spec emulates the
+  boolean-status, no-lfs runtime on any host.
 
 ## 3. Verified CLI contracts
 
@@ -166,18 +181,6 @@ against `github.com/Aegisub/Aegisub` (`libaegisub/lua/modules.cpp`,
   --tools "" --no-session-persistence`: no tools (no file or shell access), no
   transcript persistence, and `--dangerously-skip-permissions` is never passed.
 
-### whisper.cpp (not installed)
-
-`whisper-cli` is absent on this machine, so the transcription contract is
-documented, not observed:
-
-* `-m FILE`, `-f FILE`, `-l LANG`, `-oj` (write JSON), `-of PREFIX`, `-t N`.
-* The JSON document is expected at `<prefix>.json` with
-  `transcription[].text` and `transcription[].offsets`/`timestamps`.
-* Everything downstream of that shape (segment normalisation, splitting,
-  merging, clamping, insertion) is unit tested; the CLI itself is exercised
-  only through `tests/fixtures/bin/mock-whisper`.
-
 ## 4. Architecture
 
 ```
@@ -185,12 +188,11 @@ automation/autoload/subtitle-studio.lua   entry point (path bootstrap + macros)
 automation/include/subtitle_studio/
   core/         env, json, util, process, shell, fs, paths, config, log, errors, hash, clock, sleep
   providers/    base, registry, discovery, jsonrpc, codex, claude, antigravity, opencode, models
-  transcription/ ffmpeg, whisper, models, segmenter, generator
   translation/  protector, prompt, validator, batching, glossary, memory, checks, engine
   review/       session, drafts, apply
   storage/      settings, json_store, model_cache
   ui/           layout, review_dialog, settings_dialog
-  app.lua       macro orchestration (generate/translate/review/proofread/settings)
+  app.lua       macro orchestration (translate/review/proofread/settings)
 tests/          framework.lua, run.lua, spec/*, fixtures/bin/*, fixtures/json/*
 installers/     install-macos.sh, uninstall-macos.sh
 ```
@@ -215,8 +217,8 @@ Design rules enforced in code:
 | 1 | Foundation: env shim, JSON, process, fs/paths, config, settings dialog, CLI discovery, model discovery | `luajit tests/run.lua` |
 | 2 | Translation: protector, prompt, validator, batching, memory, engine | unit tests + mock CLIs |
 | 3 | Review: session, drafts, review dialog, apply | unit tests on draft/apply logic |
-| 4 | Transcription: ffmpeg/whisper detection, model discovery, segmenter | unit tests on the segmenter + mock whisper |
-| 5 | Reliability: glossary, checks, installers, CI, docs | CI green |
+| 4 | Reliability: glossary, checks, installers, CI, docs | CI green |
+| — | Automatic subtitle generation (removed December 2026) | no longer in tree |
 
 ## 6. Process execution strategy
 
@@ -239,19 +241,15 @@ with no timeout (documented limitation).
 
 * **Only the dialogs were opened inside a real Aegisub build in the earlier
   pass.** Aegisub 3.4.2 at `/Applications/Aegisub.app` renders both the
-  settings form (four pages) and the review grid correctly; macro registration,
-  progress and undo points have not been driven in the host (see §7.1 for
-  exactly what was seen, and §7.2 for the filesystem fix verified since).
+  settings form (three pages: AI / Translation / Advanced) and the review grid
+  correctly; macro registration, progress and undo points have not been driven
+  in the host (see §7.1 for exactly what was seen, and §7.2 for the filesystem
+  fix verified since).
 * **Settings saving and draft listing now work inside Aegisub** (fixed in
   `core/fs.lua`, see §7.2). Before the fix, saving failed with
   `could not save settings: cannot create directory …/automation/subtitle-studio:
   cannot create parent directory …/automation` even though both directories
   existed.
-* whisper.cpp is not installed; the transcription CLI contract is documented
-  and mock-tested, never verified against a real binary.
-* The media picker (`aegisub.dialog.open`) and the typed-path fallback have
-  not been exercised in Aegisub.
-* No Whisper model download. The plugin lists local `ggml-*.bin` files only.
 * No glossary editor UI: glossary entries are read from `settings.json`.
 * Provider fallback (`ai.allow_provider_fallback`) is not implemented.
 * Windows process control is degraded (see §6).
@@ -261,19 +259,13 @@ with no timeout (documented limitation).
   child); a provider that ignores SIGTERM can linger briefly.
 * Model discovery depends on the provider's own CLI; when it fails we surface
   the error and offer the provider default, never a guessed model id.
-* whisper.cpp is not installed; its CLI contract is documented and mock-tested
-  but has never run against the real binary.
-* Whisper models are only listed, never downloaded. A user must place a
-  `ggml-*.bin` file in the configured directory.
-* Glossary entries are supported by the engine, prompt and checks, but there
-  is no glossary editor in the settings dialog yet.
-* Provider fallback (`ai.allow_provider_fallback`) is in the settings schema
-  but not implemented.
 * Claude Code is signed out on this machine: its version, auth JSON, argv and
   error envelope were exercised against the real binary, but no successful
   completion was ever produced. The success path is mock-tested only.
 * Claude Code has no model listing command, so its model dropdown only offers
   "Provider default"; an exact id must be typed into the override field.
+* Automatic subtitle generation from media is out of scope; its code, settings,
+  UI page, tests and fixtures were removed in December 2026.
 
 ### 7.1 Real-Aegisub verification of the dialog layout (this pass)
 
@@ -295,9 +287,7 @@ old layout code wrote no coordinates at all. What was checked in Aegisub 3.4.2
   `tone`, `batch_size`, `context_lines`, `custom_instructions` (4-row textbox
   spanning both columns), `cache_enabled`, `memory_only_approved`; same six
   buttons.
-* **Settings, page 3 (Transcription)**: `ffmpeg`, `whisper`,
-  `whisper_model_dir`, `whisper_model`; same six buttons.
-* **Settings, page 4 (Advanced)**: `timeout_seconds`, `retry_limit`,
+* **Settings, page 3 (Advanced)**: `timeout_seconds`, `retry_limit`,
   `debug_logging`; same six buttons.
 * Paging was clicked through in the host with `< Previous` / `Next >`; the
   dialog redraws one page at a time because the dialog API has no notebook
@@ -356,19 +346,19 @@ provider translation and *Apply Approved* (undo point and document write).
   `luajit tests/run.lua review`.
 * All persistent plugin state is redirected to a `fs.mkdtemp` sandbox, so the
   suite never touches a real Aegisub installation.
-* Provider, whisper and FFmpeg interactions go through mock executables in
+* Provider interactions go through mock executables in
   `tests/fixtures/bin/`:
   * `mock-codex` — auth, exec JSONL, last-message file, app-server JSON-RPC
     (including the stdin-stays-open handshake).
+  * `mock-claude` — auth/version checks, print-mode JSON/stream output,
+    failure envelope.
   * `mock-agy` — `--version`, `--print=`, model listing.
   * `mock-opencode` — `--version`, `run --format json`, model listing.
-  * `mock-whisper` — documented `-oj`/`-of` JSON contract.
-  * `mock-ffmpeg` — `-version` and extraction to the final argv element.
 * Specs cover: syntax/requires of every module, JSON, UTF-8 utilities,
   subprocess execution/timeouts/cancellation, provider adapters and discovery,
   translation protection/validation/batching/memory/engine, review
-  session/drafts/apply/dialog, quality checks, UI layouts, transcription
-  parsing/models/segmenting/generator, macro registration, packaging.
+  session/drafts/apply/dialog, quality checks, UI layouts, macro registration,
+  packaging, and the Aegisub `aegisub.lfs` filesystem regression.
 
 ## 9. Installer verification
 
@@ -385,13 +375,4 @@ provider translation and *Apply Approved* (undo point and document write).
   `installers/install-macos.sh` copied the tree into
   `~/Library/Application Support/Aegisub/automation/`, the installed tree was
   `diff -r`-identical to the repository, and restarting Aegisub showed the
-  **Subtitle Studio** submenu with every macro.
-
-## 10. Whisper contract status (unverified against a real binary)
-
-`whisper-cli` is not installed. `transcription/whisper.lua` implements the
-documented whisper.cpp CLI: `-m MODEL`, `-f WAV`, `-l LANG`, `-oj`, `-of PREFIX`
-(JSON is written to `PREFIX.json` with `transcription[].offsets`/`.text`). The
-plugin treats the JSON file as the only output source and never parses console
-text. This is mock-tested end-to-end but not verified against a real
-whisper.cpp build; the README says so.
+  **Subtitle Studio** submenu with the remaining text-only macros.

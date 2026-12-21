@@ -405,7 +405,6 @@ end
 M.SETTINGS_PAGES = {
   { id = "ai", title = "AI provider" },
   { id = "translation", title = "Translation" },
-  { id = "transcription", title = "Transcription" },
   { id = "advanced", title = "Advanced" },
 }
 
@@ -622,36 +621,6 @@ local function translation_page(settings, context, spec, index, count)
   return finish_page(form, spec, index, count, maps)
 end
 
-local function transcription_page(settings, context, spec, index, count)
-  local form = new_form()
-
-  form_label(form, page_title(index, count, spec.title))
-  form_label(form, status_line(context))
-
-  form_field(form, "FFmpeg executable (blank = auto-detect)", {
-    class = "edit",
-    name = "ffmpeg",
-    value = config.get(settings, "transcription.ffmpeg", ""),
-  })
-  form_field(form, "Whisper executable (blank = auto-detect)", {
-    class = "edit",
-    name = "whisper",
-    value = config.get(settings, "transcription.whisper", ""),
-  })
-  form_field(form, "Whisper model directory", {
-    class = "edit",
-    name = "whisper_model_dir",
-    value = config.get(settings, "transcription.model_dir", ""),
-  })
-  form_field(form, "Whisper model file (blank = auto-detect)", {
-    class = "edit",
-    name = "whisper_model",
-    value = config.get(settings, "transcription.model", ""),
-  })
-
-  return finish_page(form, spec, index, count, {})
-end
-
 local function advanced_page(settings, context, spec, index, count)
   local form = new_form()
 
@@ -685,7 +654,6 @@ end
 local PAGE_BUILDERS = {
   ai = ai_page,
   translation = translation_page,
-  transcription = transcription_page,
   advanced = advanced_page,
 }
 
