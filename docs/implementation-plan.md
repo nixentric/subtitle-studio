@@ -351,11 +351,12 @@ After the automatic-generation code was removed, the branch was installed with
 * Automation → Subtitle Studio lists exactly `AI Translate…`,
   `Proofread Selected Lines…`, `Review Translation Drafts…` and `Settings…`;
   no generation entry remains.
-* `Settings…` opens on page 1 of 3 (AI provider) and pages to page 2 of 3
-  (Translation) and page 3 of 3 (Advanced) with `< Previous` / `Next >`; all
-  six buttons (`< Previous`, `Next >`, `Refresh Models`, `Test Connection`,
-  `OK`, `Cancel`) are present on every page. Screenshots:
-  `settings-page1.png`, `settings-page2.png`, `settings-page3.png`.
+* `Settings…` opens on page 1 of 3 (AI provider) and pages forward and back to
+  page 2 of 3 (Translation: source/target language, tone, batch size, context
+  lines, custom instructions, memory toggles) and page 3 of 3 (Advanced:
+  timeout, retry limit, debug logging). All six buttons (`< Previous`,
+  `Next >`, `Refresh Models`, `Test Connection`, `OK`, `Cancel`) are present
+  and clickable on every page.
 * Aegisub's log for that run contains 0 script errors (no `attempt to`,
   `stack traceback`, or load failures).
 * Test suite: `luajit tests/run.lua` → 300 passed, 0 failed.
