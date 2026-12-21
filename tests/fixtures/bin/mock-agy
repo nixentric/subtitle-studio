@@ -1,0 +1,74 @@
+#!/bin/sh
+# Mock of `agy` (verified against agy 1.6.1).
+#
+#   MOCK_AGY_AUTH=1|0
+#   MOCK_AGY_MODELS_MODE=ok|empty|error
+#   MOCK_AGY_RESPONSE_FILE=<path>   raw response body
+#   MOCK_AGY_RESPONSE_TEXT=<text>   plain response text
+#   MOCK_AGY_EXIT=<code>            force an exit code
+#   MOCK_DELAY=<seconds>
+
+# shellcheck source=_helpers.sh
+. "$(dirname -- "$0")/_helpers.sh"
+
+case "$1" in
+  --version)
+    printf '1.6.1\n'
+    exit 0
+    ;;
+
+  login)
+    if [ "$2" = "--status" ]; then
+      if [ "${MOCK_AGY_AUTH:-1}" = "1" ]; then
+        printf 'Signed in as mock@example.com (Google OAuth).\n'
+        exit 0
+      fi
+      printf 'Not signed in.\n' >&2
+      exit 1
+    fi
+    ;;
+
+  models)
+    case "${MOCK_AGY_MODELS_MODE:-ok}" in
+      empty)
+        printf 'Fetching available models...\n'
+        exit 0
+        ;;
+      error)
+        printf 'error: not authenticated\n' >&2
+        exit 3
+        ;;
+      *)
+        printf 'Fetching available models...\n'
+        printf 'gemini-4-neon-high\tGemini Neon (High)\n'
+        printf 'gemini-4-neon-low\tGemini Neon (Low)\n'
+        printf 'claude-opus-5-5-medium\tClaude Opus 5.5 (Medium)\n'
+        exit 0
+        ;;
+    esac
+    ;;
+esac
+
+case "$*" in
+  *--print=*)
+    mock_delay
+    if [ -n "${MOCK_AGY_EXIT}" ]; then
+      if [ -n "${MOCK_AGY_RESPONSE_FILE}" ]; then
+        cat "$MOCK_AGY_RESPONSE_FILE"
+      fi
+      exit "${MOCK_AGY_EXIT}"
+    fi
+    if [ -n "${MOCK_AGY_RESPONSE_FILE}" ]; then
+      body=$(json_escape <"$MOCK_AGY_RESPONSE_FILE")
+      printf '{"conversation_id":"mock-conversation","status":"SUCCESS","response":"%s","num_turns":1}\n' "$body"
+    elif [ -n "${MOCK_AGY_RESPONSE_TEXT}" ]; then
+      printf '{"conversation_id":"mock-conversation","status":"SUCCESS","response":"%s"}\n' "$MOCK_AGY_RESPONSE_TEXT"
+    else
+      printf '{"conversation_id":"mock-conversation","status":"SUCCESS","response":"PONG\\n"}\n'
+    fi
+    exit 0
+    ;;
+esac
+
+printf 'mock-agy: unsupported invocation: %s\n' "$*" >&2
+exit 64

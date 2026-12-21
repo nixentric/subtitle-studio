@@ -1,0 +1,47 @@
+#!/bin/sh
+# Mock of `ffmpeg`.
+#
+# Only the two invocations Subtitle Studio performs are modelled:
+#   ffmpeg -version
+#   ffmpeg ... -i INPUT ... OUTPUT
+#
+#   MOCK_FFMPEG_MODE=ok|crash
+#   MOCK_FFMPEG_WRITE_OUTPUT=1   create the output file (default 1)
+#   MOCK_DELAY=<seconds>         artificial latency
+
+# shellcheck source=_helpers.sh
+. "$(dirname -- "$0")/_helpers.sh"
+
+if [ "$1" = "-version" ] || [ "$1" = "--version" ]; then
+  printf 'ffmpeg version 8.1.1-mock Copyright (c) 2000-2026 the FFmpeg developers\n'
+  exit 0
+fi
+
+input=""
+output=""
+previous=""
+for arg in "$@"; do
+  if [ "$previous" = "-i" ]; then
+    input="$arg"
+  fi
+  previous="$arg"
+  output="$arg"
+done
+
+if [ "${MOCK_FFMPEG_MODE:-ok}" = "crash" ]; then
+  printf 'ffmpeg: Invalid data found when processing input\n' >&2
+  exit 1
+fi
+
+mock_delay
+
+if [ "${MOCK_FFMPEG_WRITE_OUTPUT:-1}" = "1" ] && [ -n "$output" ]; then
+  # Not real audio: the tests assert the pipeline order and argv, never PCM.
+  printf 'RIFF....WAVEfmt ' >"$output" 2>/dev/null || {
+    printf 'ffmpeg: cannot write %s\n' "$output" >&2
+    exit 1
+  }
+fi
+
+printf 'input=%s\n' "$input" >&2
+exit 0

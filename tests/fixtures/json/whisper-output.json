@@ -1,0 +1,19 @@
+{
+  "transcription": [
+    {
+      "timestamps": { "from": "00:00:01,000", "to": "00:00:03,400" },
+      "offsets": { "from": 1000, "to": 3400 },
+      "text": " Good morning, everyone."
+    },
+    {
+      "timestamps": { "from": "00:00:04,000", "to": "00:00:06,000" },
+      "offsets": { "from": 4000, "to": 6000 },
+      "text": " The train arrives at nine."
+    },
+    {
+      "timestamps": { "from": "00:00:09,000", "to": "00:00:09,200" },
+      "offsets": { "from": 9000, "to": 9200 },
+      "text": " Yes."
+    }
+  ]
+}
