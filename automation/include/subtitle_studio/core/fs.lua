@@ -24,6 +24,12 @@ M.has_lfs = lfs ~= nil
 M.path_sep = package.config:sub(1, 1)
 M.is_windows = M.path_sep == "\\"
 
+-- How the binding answered `attributes(path, "mode")`:
+--   nil  = not tried yet
+--   true = it supports the field argument
+--   false = it does not, use the one-argument table form instead
+local attributes_field = nil
+
 local function shell_quote(s)
   return "'" .. tostring(s):gsub("'", "'\\''") .. "'"
 end
@@ -100,39 +106,86 @@ function M.extension(path)
   return ext and ext:lower() or nil
 end
 
---- 'file' | 'directory' | 'link' | nil
-function M.type_of(path)
-  if lfs then
-    -- Aegisub exposes its own `aegisub.lfs` (get_mode), while a system
-    -- LuaFileSystem (what some CI images ship for other Lua packages) only
-    -- offers `attributes`. Treating plain lfs as aegisub.lfs made every
-    -- directory look missing, which broke the test runner on those images.
-    if lfs.get_mode then
-      local mode = lfs.get_mode(path)
-      if mode == nil then
-        return nil
-      end
-      if mode == "file" or mode == "directory" or mode == "link" then
-        return mode
-      end
-      return "other"
-    end
-    if lfs.attributes then
-      local ok, attributes = pcall(lfs.attributes, path)
-      if not ok or attributes == nil then
-        return nil
-      end
-      local mode = attributes.mode
-      if mode == "file" or mode == "directory" or mode == "link" then
-        return mode
-      end
-      return "other"
-    end
-    -- An lfs binding with neither accessor: fall through to the shell probe.
-    lfs = nil
+--- Ask the LuaFileSystem binding what a path is.
+-- Returns `mode, answered`: `answered` is true when the binding produced a
+-- definitive answer (including "nothing there"), so callers know whether a
+-- shell probe is worth running.
+--
+-- Aegisub 3.4.2's `aegisub.lfs.attributes(path)` builds a table from
+-- `get_mode`, `get_mtime` and `get_size`. Its `get_size` refuses directories
+-- ("Path is not a file (and should be): …"), so the no-field call returns
+-- `nil, err` for every directory and makes it look missing. The field form
+-- `attributes(path, "mode")` skips that step and answers correctly, so it is
+-- tried first on every lfs flavour (real LuaFileSystem supports it too).
+local function lfs_mode(path)
+  if lfs == nil then
+    return nil, false
   end
+
+  if type(lfs.attributes) == "function" and attributes_field ~= false then
+    local ok, mode = pcall(lfs.attributes, path, "mode")
+    if ok and type(mode) ~= "table" then
+      attributes_field = true
+      if type(mode) == "string" and mode ~= "" then
+        return mode, true
+      end
+      return nil, true
+    end
+    -- Not every lfs clone accepts the field argument: it may raise, or it may
+    -- ignore the field and hand back the whole table.
+    attributes_field = false
+  end
+
+  if type(lfs.attributes) == "function" and attributes_field == false then
+    local ok, attributes = pcall(lfs.attributes, path)
+    if ok then
+      if type(attributes) == "table" then
+        local mode = attributes.mode
+        if type(mode) == "string" and mode ~= "" then
+          return mode, true
+        end
+      end
+      -- A table-less answer from an lfs whose field form failed: it cannot
+      -- describe this path.
+      return nil, true
+    end
+  end
+
+  if type(lfs.get_mode) == "function" then
+    local ok, mode = pcall(lfs.get_mode, path)
+    if ok then
+      if type(mode) == "string" and mode ~= "" then
+        return mode, true
+      end
+      return nil, true
+    end
+  end
+
+  return nil, false
+end
+
+--- 'file' | 'directory' | 'link' | 'other' | nil
+function M.type_of(path)
+  path = tostring(path or "")
+  if path == "" then
+    return nil
+  end
+
+  local mode, answered = lfs_mode(path)
+  if answered then
+    if mode == "file" or mode == "directory" or mode == "link" then
+      return mode
+    end
+    if mode == nil then
+      return nil
+    end
+    -- block device, fifo, socket, reparse point, …
+    return "other"
+  end
+
   if M.is_windows then
-    local status = os.execute('if exist ' .. shell_quote(path) .. "\\* (exit 2) else (if exist " .. shell_quote(path) .. " (exit 1) else (exit 0))")
+    local quoted = '"' .. path:gsub('"', '""') .. '"'
+    local status = os.execute('if exist ' .. quoted .. "\\* (exit 2) else (if exist " .. quoted .. " (exit 1) else (exit 0))")
     local code = exit_code(status)
     if code == 2 then
       return "directory"
@@ -200,71 +253,112 @@ function M.write_atomic(path, data)
   return true
 end
 
---- Create a directory and all missing parents.
+--- Create a directory and all missing parents (idempotent, like `mkdir -p`).
 function M.mkdir_p(path)
-  if path == nil or path == "" or path == "." then
+  if path == nil then
     return true
+  end
+  path = tostring(path)
+  if path == "" or path == "." then
+    return true
+  end
+  -- Ignore trailing separators except for the filesystem root.
+  local trimmed = path:gsub("[/\\]+$", "")
+  if trimmed ~= "" then
+    path = trimmed
   end
   if M.is_dir(path) then
     return true
   end
-  local parent = M.dirname(path)
-  if parent ~= path and parent ~= "." and parent ~= "" then
-    local ok = M.mkdir_p(parent)
-    if not ok then
-      return nil, "cannot create parent directory " .. parent
+
+  local lfs_error = nil
+  if lfs ~= nil and type(lfs.mkdir) == "function" then
+    -- Aegisub 3.4.2's aegisub.lfs.mkdir returns `nil, nil` on success: its
+    -- MoonScript wrapper applies tonumber() to the C bool. Real LuaFileSystem
+    -- returns `true`. Never trust the first return value alone; confirm that
+    -- the directory exists afterwards.
+    local call_ok, result, err = pcall(lfs.mkdir, path)
+    if not call_ok then
+      lfs_error = tostring(result)
+    elseif result == true then
+      return true
+    elseif err ~= nil then
+      lfs_error = tostring(err)
     end
-  end
-  if lfs and lfs.mkdir then
-    local ok = lfs.mkdir(path)
-    if ok or M.is_dir(path) then
+    if M.is_dir(path) then
       return true
     end
-    return nil, "cannot create directory " .. path
+
+    -- Real LuaFileSystem only creates one level. Walk up and retry, but treat
+    -- the parent step as best effort: the shell fallback below creates the
+    -- whole chain in one idempotent call, so a parent probe that lies can
+    -- never turn an existing directory into a failure.
+    local parent = M.dirname(path)
+    if parent ~= path and parent ~= "." and parent ~= "" then
+      M.mkdir_p(parent)
+      local retry_ok, retry_result, retry_err = pcall(lfs.mkdir, path)
+      if retry_ok and retry_result == true then
+        return true
+      end
+      if retry_ok and retry_err ~= nil then
+        lfs_error = tostring(retry_err)
+      end
+      if M.is_dir(path) then
+        return true
+      end
+    end
   end
-  if exit_code(os.execute("mkdir -p " .. shell_quote(path))) == 0 then
+
+  -- `mkdir -p` is idempotent: it succeeds when the directory already exists,
+  -- so this path needs no parent-existence check at all.
+  if M.is_windows then
+    local quoted = '"' .. path:gsub('"', '""') .. '"'
+    if exit_code(os.execute("if not exist " .. quoted .. " mkdir " .. quoted)) == 0 and M.is_dir(path) then
+      return true
+    end
+  else
+    if exit_code(os.execute("mkdir -p " .. shell_quote(path))) == 0 then
+      return true
+    end
+  end
+  if M.is_dir(path) then
     return true
   end
-  return nil, "cannot create directory " .. path
+  return nil, lfs_error or ("cannot create directory " .. path)
 end
 
 --- List directory entries. Returns array of names (no . / ..) or nil, err.
 function M.list_dir(path)
-  if not M.is_dir(path) then
-    return nil, "not a directory: " .. tostring(path)
-  end
+  path = tostring(path or "")
   local out = {}
-  if lfs and lfs.dir then
+
+  -- Prefer the binding's iterator: it does not need an existence probe and is
+  -- the only listing API available inside Aegisub (whose `attributes(path)`
+  -- cannot describe directories).
+  if lfs ~= nil and type(lfs.dir) == "function" then
     local ok, iter, state = pcall(lfs.dir, path)
-    if not ok then
-      return nil, tostring(iter)
-    end
-    for entry in iter, state do
-      if entry ~= "." and entry ~= ".." then
-        out[#out + 1] = entry
+    if ok then
+      local iter_ok = pcall(function()
+        for entry in iter, state do
+          if type(entry) == "string" and entry ~= "." and entry ~= ".." then
+            out[#out + 1] = entry
+          end
+        end
+      end)
+      if iter_ok then
+        if #out == 0 and not M.is_dir(path) then
+          return nil, "not a directory: " .. path
+        end
+        table.sort(out)
+        return out
       end
+      -- Iterator failed mid-way; fall through to the shell probe.
+      out = {}
     end
-    table.sort(out)
-    return out
   end
-  if lfs and lfs.dir_new then
-    -- aegisub.lfs style iterator
-    local iter = lfs.dir_new(path)
-    if iter == nil then
-      return nil, "cannot open directory " .. path
-    end
-    while true do
-      local name = lfs.dir_next(iter)
-      if name == nil then
-        break
-      end
-      if name ~= "." and name ~= ".." then
-        out[#out + 1] = name
-      end
-    end
-    lfs.dir_free(iter)
-    table.sort(out)
-    return out
+
+  if not M.is_dir(path) then
+    return nil, "not a directory: " .. path
   end
 
   -- Last resort: capture `ls` output through a pipe.

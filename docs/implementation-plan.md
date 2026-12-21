@@ -16,7 +16,7 @@ Status: living document. Last updated during the MVP implementation pass.
 | OpenCode CLI | `opencode v2.6.6` at `/opt/homebrew/bin/opencode` | `opencode --version` |
 | FFmpeg | 8.1.1 at `/opt/homebrew/bin/ffmpeg` | `ffmpeg -version` |
 | whisper.cpp | **not installed** | `which whisper-cli whisper-cpp` |
-| Test suite | **330 tests, 0 failures** (LuaJIT 2.1) | `luajit tests/run.lua` |
+| Test suite | **332 tests, 0 failures** (LuaJIT 2.1) | `luajit tests/run.lua` |
 | GitHub | `gh` auth + remote `origin` | `git remote -v`, PR opened from the branch |
 
 Because the tests must run without Aegisub, every module that touches the Aegisub
@@ -76,7 +76,7 @@ against `github.com/Aegisub/Aegisub` (`libaegisub/lua/modules.cpp`,
   `true` / `nil, "exit", code`; `luajit` 2.1.1761786044 from GitHub's runner
   image is one of the latter. `core/fs.lua` normalises both through one
   `exit_code` helper. Ubuntu ships no LuaFileSystem with `luajit` at all
-  (verified in a clean `ubuntu:24.04`: `require "lfs"` fails, 330 tests pass),
+  (verified in a clean `ubuntu:24.04`: `require "lfs"` fails, 332 tests pass),
   so `core.fs` must work from shell probes alone. A dedicated spec emulates
   the boolean-status, no-lfs runtime on any host.
 
@@ -237,18 +237,16 @@ with no timeout (documented limitation).
 
 ## 7. Known limitations (carried into README)
 
-* **Only the dialogs are verified inside a real Aegisub build.** Aegisub 3.4.2
-  at `/Applications/Aegisub.app` renders both the settings form (four pages)
-  and the review grid correctly; macro registration, progress and undo points
-  have not been driven in the host (see §7.1 for exactly what was seen).
-* **Saving settings inside Aegisub fails on this machine**, with
+* **Only the dialogs were opened inside a real Aegisub build in the earlier
+  pass.** Aegisub 3.4.2 at `/Applications/Aegisub.app` renders both the
+  settings form (four pages) and the review grid correctly; macro registration,
+  progress and undo points have not been driven in the host (see §7.1 for
+  exactly what was seen, and §7.2 for the filesystem fix verified since).
+* **Settings saving and draft listing now work inside Aegisub** (fixed in
+  `core/fs.lua`, see §7.2). Before the fix, saving failed with
   `could not save settings: cannot create directory …/automation/subtitle-studio:
   cannot create parent directory …/automation` even though both directories
-  exist. Something in the `aegisub.lfs` binding makes every directory look
-  missing to `core.fs` there (`require("aegisub.lfs")` itself loads), so
-  `mkdir_p` walks up the tree and gives up. That is a pre-existing filesystem
-  bug (drafts also list as empty inside the host), not a dialog-layout
-  regression; it is unfixed here.
+  existed.
 * whisper.cpp is not installed; the transcription CLI contract is documented
   and mock-tested, never verified against a real binary.
 * The media picker (`aegisub.dialog.open`) and the typed-path fallback have
@@ -314,11 +312,43 @@ old layout code wrote no coordinates at all. What was checked in Aegisub 3.4.2
   `Select All`, `Clear Selection`, `< Previous`, `Next >`, `Save Draft`,
   `Close`. Its log cells are `select_N (0,y)`, `approve_N (1,y)`, `(2..6,y)`
   labels, `translation_N (7,y)`.
-* **Not verified in the host**: saving the settings form (blocked by the
-  pre-existing `aegisub.lfs`/`core.fs` bug above), a full translation run,
-  progress reporting and undo points. A long save-error status line used to
-  stretch the window to the screen width; it is now clipped (`ui.layout`
-  clips the status to 90 characters).
+* **Not verified in the host**: a full translation run, progress reporting and
+  undo points. A long save-error status line used to stretch the window to the
+  screen width; it is now clipped (`ui.layout` clips the status to 90
+  characters).
+
+### 7.2 The `aegisub.lfs` directory bug (fixed after the layout pass)
+
+Saving settings and listing drafts inside Aegisub failed because `core.fs`
+probed existence with `attributes(path)`. Aegisub 3.4.2 does not ship real
+LuaFileSystem: `require "aegisub.lfs"` and `require "lfs"` return the same
+reduced MoonScript wrapper (`automation/include/aegisub/lfs.moon`). Values
+captured from a live build with a temporary diagnostic macro:
+
+| Call | Result |
+| --- | --- |
+| `attributes(existing dir)` | `nil, "Path is not a file (and should be): …"` |
+| `attributes(existing dir, "mode")` | `"directory", nil` |
+| `attributes(missing, "mode")` | `nil, nil` |
+| `attributes(file)` | `{mode="file", modification=…, size=…}, nil` |
+| `mkdir(new or existing dir)` | `nil, nil` (recursive and idempotent) |
+| `lfs.dir(dir)` | iterator, state (works) |
+| `os.execute(...)` | LuaJIT 5.2 semantics: `true` / `nil, "exit", N` |
+
+`attributes(path)` builds its table from `get_mode`, `get_mtime` and
+`get_size`; `get_size` throws `Path is not a file (and should be): …` for
+directories. The one-argument call therefore returned `nil` for every existing
+directory, so `M.type_of` said "missing", `mkdir_p` failed on the parent check,
+and `list_dir` (which required `is_dir` first) returned nothing.
+
+The fix probes with `attributes(path, "mode")` first, treats `mkdir`'s
+`nil, nil` as ambiguous and confirms with `is_dir`, keeps shell `mkdir -p` as an
+idempotent fallback, and lists through `lfs.dir` without an existence probe.
+`tests/spec/15_core_fs_aegisub_spec.lua` reproduces the table above and fails
+2/2 on the old code. Verified in the host: `Settings… → OK` writes
+`settings.json`, `Review Translation Drafts…` lists and opens a saved draft,
+and `Save Draft` rewrites it after an edit. Still not run in the host: a full
+provider translation and *Apply Approved* (undo point and document write).
 
 ## 8. Test suite (as of this implementation pass)
 
